@@ -235,6 +235,11 @@ def _endgame_task():
     t.pending, t._active, t._active_link, t._seg_start, t._wstat = [], {}, {}, {}, {}
     t._running, t.link_speed, t._steal_logged = {"fast": 3, "slow": 2}, {"fast": 6e6, "slow": 1e5}, True
     t._lrate = {"fast": 2e6, "slow": 2e4}
+    t._resp, t._refresh, t._wwin, t._slow_since, t._refreshed, t._avoid, t._wd_t = {}, set(), {}, {}, {}, {}, 0.0
+    t._lhist, t._answered, t._ctl = {}, set(), {}
+    t._links = lambda: []
+    from types import SimpleNamespace
+    t.mgr = SimpleNamespace(nm=lambda k: k)
     return t
 
 
@@ -315,3 +320,88 @@ def test_shared_line_by_router_or_public_ip():
     m.public_ip = {"a": "1.2.3.4", "b": "1.2.3.4"}
     m.links = lambda: [L("a", "192.168.1.1"), L("b", "10.0.0.1")]
     assert Manager.shared_groups(m) == [["a", "b"]]                # same public IP
+
+
+class _Resp:
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def _watch(t, wids, speeds, secs, monkeypatch, link_of):
+    """Run the watchdog for `secs` simulated seconds; each worker receives speeds[wid] bytes per second."""
+    clock = [1000.0]
+    monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+    t._active = {w: [w * 10_000_000, w * 10_000_000 + 9_999_999] for w in wids}
+    t._active_link = {w: link_of[w] for w in wids}
+    t._wstat = {w: [0, clock[0]] for w in wids}
+    t._resp = {w: _Resp() for w in wids}
+    t._log = lambda *a, **k: None
+    for _ in range(secs):
+        clock[0] += 1.0
+        for w in wids:
+            t._wstat[w][0] += speeds[w]
+        t._watchdog()
+    return {w: t._resp[w].closed for w in wids}
+
+
+def test_watchdog_reconnects_a_stuck_stream_only(monkeypatch):
+    t = _endgame_task()
+    closed = _watch(t, [1, 2, 3], {1: 2_000_000, 2: 2_000_000, 3: 20_000}, 14, monkeypatch,
+                    {1: "wifi", 2: "wifi", 3: "wifi"})
+    assert closed == {1: False, 2: False, 3: True}               # 1% of its siblings: fresh connection
+
+
+def test_watchdog_never_compares_slow_link_with_fast_one(monkeypatch):
+    t = _endgame_task()
+    closed = _watch(t, [1, 2, 3], {1: 3_000_000, 2: 40_000, 3: 38_000}, 14, monkeypatch,
+                    {1: "wifi", 2: "phone", 3: "phone"})
+    assert not any(closed.values())                              # the phone is slow, but evenly: leave it
+
+
+def test_failed_piece_goes_to_another_network(monkeypatch):
+    t = _endgame_task()
+    monkeypatch.setattr(t, "_links", lambda: [1, 2])
+    t.pending = [[0, 99], [100, 199]]
+    t._avoid = {99: "phone"}
+    assert t._take(5, "phone") == [100, 199]                     # the phone skips the piece it failed on
+    assert t._take(6, "wifi") == [0, 99]
+
+
+def test_watchdog_uses_finished_piece_speed_as_reference(monkeypatch):
+    t = _endgame_task()
+    t._lrate = {"wifi": 3_000_000}                               # its streams usually do 3 MB/s per piece
+    closed = _watch(t, [1], {1: 8_000}, 14, monkeypatch, {1: "wifi"})
+    assert closed == {1: True}                                   # alone, but at 0.3% of normal: reconnect
+
+
+def test_watchdog_reference_ignores_a_few_stuck_pieces(monkeypatch):
+    t = _endgame_task()
+    t._lrate = {"wifi": 50_000}                                  # average dragged down by stuck pieces
+    t._lhist = {"wifi": [1e6] * 12 + [8e3] * 4}                  # but most pieces ran at 1 MB/s
+    closed = _watch(t, [1], {1: 8_000}, 14, monkeypatch, {1: "wifi"})
+    assert closed == {1: True}
+
+
+def test_stream_count_doubles_only_when_all_receive_and_backs_off(monkeypatch):
+    from types import SimpleNamespace
+    t = _endgame_task()
+    clock = [100.0]
+    monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+    t.link_speed = {"wifi": 5e6}
+    t.mgr = SimpleNamespace(nm=lambda k: k, pref=lambda k: {}, settings={})
+    t._log = lambda *a, **k: None
+    assert t._auto_tune("wifi") == 4
+    t._active_link = {w: "wifi" for w in range(1, 5)}
+    t._wstat = {w: [0, 99.0] for w in range(1, 5)}
+    clock[0] += 3
+    assert t._auto_tune("wifi") == 4                             # streams not answered yet: stay
+    t._answered = {1, 2, 3, 4}
+    clock[0] += 3
+    assert t._auto_tune("wifi") == 8                             # all receiving: double
+    t._refused("wifi")
+    assert t._ctl["wifi"]["n"] == 4 and t._ctl["wifi"]["cap"] == 4   # server refused: halve the ceiling
+    clock[0] += 61
+    t._auto_tune("wifi")
+    assert t._ctl["wifi"]["cap"] == 5                            # one more after a quiet minute

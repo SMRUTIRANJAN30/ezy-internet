@@ -1,5 +1,16 @@
 # Progress
 
+## 1.2.5 (2026-12-10)
+Steadier multi-connection downloads (ideas studied from the open-source Plexo scheduler, written for Ezy):
+- Stuck-stream rescue: a stream under 10% of the normal speed of the SAME connection (median of its last 20
+  finished pieces and of warmed-up siblings) for 3 s, or silent for 8 s while others receive, is reconnected;
+  at most 3 fresh connections per piece. Never compares a phone link with Wi-Fi. Lab test with deliberately
+  stuck connections, 300 MB: unfinished after 400 s without it, done in 194 s with it (SHA-256 equal).
+- Avoid rule: a piece that got nothing over one connection goes to another one when possible.
+- Calm stream count: start at 4, double while every stream receives data (max 16), halve the ceiling on
+  429/503 refusals and raise it by one per quiet minute; no speed-chasing. Very slow links keep 2 streams.
+- Real internet test, cable + Wi-Fi + phone, 140 MB: 11-12 s, 11.7-12.7 MB/s average.
+
 ## 1.2.4 (2026-12-09)
 Same-line detection also compares the home router (gateway): with carrier NAT one line can show different public IPs
 per adapter (e.g. Ethernet and Wi-Fi behind one router getting two different public IPs). Insights explains that such

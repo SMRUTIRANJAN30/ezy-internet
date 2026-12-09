@@ -209,7 +209,7 @@ footer a:hover{color:var(--paper)}
 </div></div>
 
 <header class="hero"><div class="w">
-  <span class="tag rise" style="animation-delay:0ms"><b>New in 1.2.3</b>Torrent folder tree, live piece strip per connection, Keep Wi-Fi on</span>
+  <span class="tag rise" style="animation-delay:0ms"><b>New in 1.2.5</b>Steadier speed: stuck connections are rescued, calmer stream control</span>
   <h1 class="rise" style="animation-delay:90ms">Your connections,<br>working as <span class="hl">one team.</span></h1>
   <p class="lede rise" style="animation-delay:180ms">Ezy Internet is a download manager that puts every network you have to work at once — home Wi-Fi, a cable, your phone — and lets you see which one carries each piece.</p>
   <div class="actions rise" style="animation-delay:270ms">
@@ -354,11 +354,13 @@ footer a:hover{color:var(--paper)}
 <section id="qa" style="padding-top:0"><div class="w">
   <div class="up" style="margin-bottom:40px"><div class="kick">05 — Questions</div><h2>Good to know.</h2></div>
   <div class="qa">
-    <details class="up"><summary>How does Ezy pick a connection for each piece?</summary><p>Each link runs its own set of parallel streams. A stream finishes a piece and takes the next free one, so quicker links naturally carry more. Near the end, slow pieces are split again so the file never waits on one link.</p></details>
+    <details class="up"><summary>How does Ezy pick a connection for each piece?</summary><p>Each link runs its own set of parallel streams. A stream finishes a piece and takes the next free one, so quicker links naturally carry more. Near the end, slow pieces are split or handed to a faster link so the file never waits on one link. A single stream that gets stuck while its siblings run fine is reconnected, and the number of streams grows only while every stream is receiving data.</p></details>
     <details class="up"><summary>Will it eat my mobile data?</summary><p>Only as much as you allow. Give the phone link a daily or monthly budget, put it on standby, or choose the “Save mobile data” strategy.</p></details>
     <details class="up"><summary>Two adapters, same speed — why?</summary><p>When both reach the internet through one router, they share the same line. Ezy compares the public addresses of your links and tells you when that happens.</p></details>
     <details class="up"><summary>Can I choose which files and folders of a torrent to download?</summary><p>Yes. Before a torrent starts, and at any time in its details, the files appear as a folder tree. Tick or untick a whole folder or single files, and right-click to download something first or skip it.</p></details>
     <details class="up"><summary>My phone is tethered by USB and Windows turns Wi-Fi off. Why?</summary><p>By default Windows keeps only one connection when another one has internet. Ezy notices this and offers “Keep Wi-Fi on”, which changes that Windows rule after you approve the admin prompt. You can undo it in Settings.</p></details>
+    <details class="up"><summary>Why is a torrent slow when my internet is fast?</summary><p>A torrent is only as fast as the people sharing it. “Peers” are often still downloading themselves; only seeders have the whole file. Torrents also need 30–60 seconds to reach full speed, and they find more peers when your router opens the torrent port (UPnP). Ezy tells you when that port is closed.</p></details>
+    <details class="up"><summary>What is the SHA-256 code for?</summary><p>It is a fingerprint of the file. If it matches the one the publisher lists, the file is complete and nobody changed it. It is optional: compare it when you want to be sure, or turn the check off in Settings.</p></details>
     <details class="up"><summary>How are updates delivered?</summary><p>The app reads a small file from this website. A new version is downloaded over HTTPS and installed only if its SHA-256 matches the published value.</p></details>
     <details class="up"><summary>Can I control it from scripts?</summary><p>Yes. <span class="mono">EzyInternet.exe --cli status</span>, <span class="mono">add</span>, <span class="mono">pause</span>, <span class="mono">strategy</span> and <span class="mono">report</span> talk to the running app through a token-protected local API.</p></details>
     <details class="up"><summary>What does it cost?</summary><p>Nothing. The code is MIT-licensed on GitHub. Issues and pull requests are welcome.</p></details>

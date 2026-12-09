@@ -421,6 +421,11 @@ class Task:
 class HttpTask(Task):
     kind = "http"
     MIN_SPLIT = 128 * 1024       # never cut a piece into parts smaller than this
+    CRAWL_RATIO = 0.1            # a stream under 10% of its siblings' usual speed on the same link is stuck
+    CRAWL_FOR = 3.0              # ... for this long (seconds) after warming up
+    WARM_SECS = 4.0              # speeds mean nothing during a connection's first seconds
+    SILENT_SECS = 8.0            # nothing at all for this long while others receive: dead, not slow
+    MAX_REFRESH = 3              # fresh connections per piece, at most
     SMALL_FILE = 1024 * 1024     # below this, splitting costs more (extra connection setups) than it saves
     WORTH_SECS = 2.0             # only help with a piece that needs longer than this to finish
 
@@ -449,6 +454,15 @@ class HttpTask(Task):
         self._codes = {}             # link key -> last HTTP error status
         self._seg_start = {}         # worker id -> where its current piece started
         self._wstat = {}             # worker id -> [bytes on current piece, start time]
+        self._resp = {}              # worker id -> its open HTTP response (closed to force a fresh connection)
+        self._refresh = set()        # worker ids whose connection the watchdog closed on purpose
+        self._wwin = {}              # worker id -> recent (time, bytes) samples, for its current speed
+        self._slow_since = {}        # worker id -> when it started crawling next to faster siblings
+        self._refreshed = {}         # piece end offset -> fresh connections already tried for it
+        self._avoid = {}             # piece end offset -> link that got nothing from it last time
+        self._wd_t = 0.0
+        self._lhist = {}             # link -> speeds of its last finished pieces (median = its normal speed)
+        self._answered = set()       # worker ids that have received data at least once
         self._fh = None              # shared file handle while a split download runs
         self._lrate = {}             # link key -> measured speed of ONE stream (bytes/s, smoothed)
         self.piece_size = 0
@@ -469,8 +483,8 @@ class HttpTask(Task):
         if self.active and self.status == DOWNLOADING and self.ranges and self.mgr.settings.get("auto_streams", True):
             parts = [f"{self.mgr.nm(k)} {n}" for k, n in sorted(self.streams.items()) if n]
             if parts:
-                out.append(("info", "Auto streams: " + ", ".join(parts) + " parallel streams. More are added while "
-                                    "they still raise the speed."))
+                out.append(("info", "Auto streams: " + ", ".join(parts) + " parallel streams. They double while every "
+                                    "stream receives data, and drop if the server refuses connections."))
         return out
 
     def piece_map(self, cells=600):
@@ -799,6 +813,7 @@ class HttpTask(Task):
                         self.expired = True
                         raise RuntimeError(EXPIRED_MSG.format(code=list(self._codes.values())[0]))
                     raise RuntimeError("All connections dropped - press resume to continue")
+            self._watchdog()
             time.sleep(0.4)
         deadline = time.time() + 2
         for t in workers.values():
@@ -806,39 +821,45 @@ class HttpTask(Task):
         self.streams = {}
 
     def _auto_tune(self, key):
-        """Hill-climb the number of parallel streams on one connection: add 2 while it keeps
-        raising that connection's speed by 10%+, step back when it doesn't, retry later."""
+        """Streams per connection, calm on purpose (no chasing of noisy speed numbers):
+        start with 4; double once every stream on it is receiving data, up to 16; a server that refuses
+        connections (429 / 503) halves the ceiling, which then rises by one each minute without refusals.
+        A connection far slower than the others keeps 2 streams (its pieces move to faster ones near the end)."""
         now = time.time()
         c = self._ctl.get(key)
         if c is None:
-            c = self._ctl[key] = {"n": 3, "prev": 0.0, "t": now + 5, "grow": True, "hold": 0.0}
+            c = self._ctl[key] = {"n": 4, "cap": 16, "t": now + 2, "rec": 0.0, "slow": False}
         if now < c["t"]:
-            return c["n"]
-        c["t"] = now + 4
-        sp = self.link_speed.get(key, 0)
-        if self.mgr.pref(key).get("speed_kbs") or self.mgr.settings.get("slow_mode"):
-            return c["n"]            # a speed limit is holding the speed down: more streams can't help
+            return min(c["n"], 2) if c["slow"] else c["n"]
+        c["t"] = now + 2
+        if c["cap"] < 16 and c["rec"] and now >= c["rec"]:
+            c["cap"] += 1
+            c["rec"] = now + 60 if c["cap"] < 16 else 0.0
         top = max(self.link_speed.values(), default=0)
-        if top > 1e6 and sp < top * 0.05:
-            if c["n"] > 2:
-                self._log(f"{self.mgr.nm(key)} is far slower than your other connections: kept to 2 streams, "
-                          "and its pieces are handed to faster connections near the end.")
-            c["n"], c["grow"], c["hold"] = min(c["n"], 2), False, now + 30
-            return c["n"]
-        if c["grow"]:
-            if c["prev"] <= 0 or sp > c["prev"] * 1.10:
-                c["prev"] = max(sp, 1.0)
-                if c["n"] < 16:
-                    c["n"] += 2
-                else:
-                    c["grow"], c["hold"] = False, now + 60
-            else:
-                c["n"] = max(1, c["n"] - 2)
-                c["grow"], c["hold"] = False, now + 45
-                self._log(f"Auto streams: {self.mgr.nm(key)} is fastest with {c['n']} parallel streams.")
-        elif now > c["hold"]:
-            c["grow"], c["prev"] = True, sp
+        sp = self.link_speed.get(key, 0)
+        slow = top > 1e6 and 0 < sp < top * 0.05
+        if slow and not c["slow"] and c["n"] > 2:
+            self._log(f"{self.mgr.nm(key)} is far slower than your other connections: kept to 2 streams, "
+                      "and its pieces are handed to faster connections near the end.")
+        c["slow"] = slow
+        if slow:
+            return 2
+        with self._lock:
+            mine = [w for w, k in self._active_link.items() if k == key and w in self._wstat]
+            heard = sum(1 for w in mine if w in self._answered)
+        limited = self.mgr.pref(key).get("speed_kbs") or self.mgr.settings.get("slow_mode")
+        if not limited and len(mine) >= c["n"] and heard >= c["n"] and c["n"] < c["cap"]:
+            c["n"] = min(c["cap"], c["n"] * 2)
+        c["n"] = min(c["n"], c["cap"])
         return c["n"]
+
+    def _refused(self, key):
+        """The server turned a stream away (too many connections): halve this connection's ceiling."""
+        c = self._ctl.get(key)
+        if c:
+            c["cap"] = max(1, c["n"] // 2)
+            c["n"] = c["cap"]
+            c["rec"] = time.time() + 60
 
     def _too_many(self, key):
         """True if this connection runs more streams than its target (this worker should stop)."""
@@ -900,11 +921,92 @@ class HttpTask(Task):
         return any(seg[1] >= seg[0] and (seg[1] - seg[0] + 1) / max(self._wid_rate(w), 1.0) > self.WORTH_SECS
                    for w, seg in self._active.items())
 
+    def _watchdog(self):
+        """Rescue single stuck TCP streams. A stream can crawl (lost packets collapsed its window, a bad
+        server node or route) while its siblings on the same connection run fine; a fresh connection
+        usually lands somewhere healthy. Only relative thresholds: nothing here assumes how fast a
+        network ought to be, so a slow phone link is compared with itself, never with Wi-Fi."""
+        now = time.time()
+        if now - self._wd_t < 1.0:
+            return
+        self._wd_t = now
+        close = []
+        with self._lock:
+            rates, by_link = {}, {}
+            anyone_receiving = False
+            for wid, st in self._wstat.items():
+                win = self._wwin.setdefault(wid, deque(maxlen=12))
+                win.append((now, st[0]))
+                while len(win) > 2 and now - win[0][0] > 4.5:
+                    win.popleft()
+                if now - st[1] < 1.0 or len(win) < 2:
+                    continue
+                dt = win[-1][0] - win[0][0]
+                r = (win[-1][1] - win[0][1]) / dt if dt > 0 else 0.0
+                rates[wid] = r
+                if r > 0:
+                    anyone_receiving = True
+                by_link.setdefault(self._active_link.get(wid), []).append(wid)
+            for key, wids in by_link.items():
+                for wid in wids:
+                    st, seg = self._wstat.get(wid), self._active.get(wid)
+                    if not st or not seg or wid in self._refresh or seg[0] > seg[1]:
+                        continue
+                    age = now - st[1]
+                    if self._refreshed.get(seg[1], 0) >= self.MAX_REFRESH:
+                        continue
+                    why = None
+                    win = self._wwin.get(wid)
+                    quiet = win and len(win) >= 2 and win[-1][1] == win[0][1] and now - win[0][0] >= 4
+                    if age >= self.SILENT_SECS and quiet and st[0] == 0 and anyone_receiving:
+                        why = "silent"
+                    elif age >= self.WARM_SECS:
+                        # reference: siblings on the SAME connection that have run a while, plus the speed
+                        # its streams reached on recently finished pieces (fast streams finish pieces too
+                        # quickly to ever look "warm")
+                        ref = [rates[w] for w in wids if w != wid and w in rates and
+                               now - self._wstat[w][1] >= self.WARM_SECS]
+                        hist = sorted(self._lhist.get(key, ()))
+                        if hist:                   # median: a few stuck pieces can't drag "normal" down
+                            ref.append(hist[len(hist) // 2])
+                        elif self._lrate.get(key):
+                            ref.append(self._lrate[key])
+                        ref.sort()
+                        med = ref[len(ref) // 2] if ref else 0
+                        if med > 32 * 1024 and rates.get(wid, 0) < med * self.CRAWL_RATIO:
+                            self._slow_since.setdefault(wid, now)
+                            if now - self._slow_since[wid] >= self.CRAWL_FOR:
+                                why = "crawl"
+                        else:
+                            self._slow_since.pop(wid, None)
+                    if why:
+                        self._refresh.add(wid)
+                        self._refreshed[seg[1]] = self._refreshed.get(seg[1], 0) + 1
+                        self._slow_since.pop(wid, None)
+                        r = self._resp.get(wid)
+                        if r is not None:
+                            close.append((r, wid, key, why))
+        for r, wid, key, why in close:
+            self.refreshes = getattr(self, "refreshes", 0) + 1
+            if self.refreshes <= 3:
+                self._log(f"A stream on {self.mgr.nm(key)} " + ("got stuck at a crawl while the others ran fine"
+                          if why == "crawl" else "stopped receiving") + ": reconnected it (a fresh connection usually "
+                          "takes a healthy route).")
+            try:
+                r.close()             # the worker's read ends; its piece goes back and is fetched again
+            except Exception:
+                pass
+
     def _take(self, wid, key=None):
+        several = len(self._links()) > 1 if self._avoid else False
         with self._lock:
             self._active_link[wid] = key
             if self.pending:
-                seg = self.pending.pop(0)
+                # a piece that got nothing over this connection last time goes to another one, if any is on
+                i = 0
+                if self._avoid and several:
+                    i = next((j for j, sg in enumerate(self.pending) if self._avoid.get(sg[1]) != key), 0)
+                seg = self.pending.pop(i)
             else:
                 pick = self._pick_victim(wid, key)
                 if not pick:
@@ -950,11 +1052,11 @@ class HttpTask(Task):
                         if r.status_code != 206:
                             self._codes[link.key] = r.status_code
                             if r.status_code in (429, 503):
-                                c = self._ctl.get(link.key)
-                                if c:   # server says "too many": back off the stream count
-                                    c["n"], c["grow"], c["hold"] = max(1, c["n"] // 2), False, time.time() + 90
+                                self._refused(link.key)       # server says "too many": fewer streams
                             raise IOError(f"range refused ({r.status_code})")
                         self._codes.pop(link.key, None)
+                        with self._lock:
+                            self._resp[wid] = r
                         for data in r.iter_content(65536):
                             if self._stop.is_set():
                                 break
@@ -971,21 +1073,32 @@ class HttpTask(Task):
                                 st = self._wstat.get(wid)
                                 if st:
                                     st[0] += n
+                                self._answered.add(wid)
                             self.mgr.throttle(link.key, n, self._stop, self)
                             if seg[0] > seg[1]:
                                 break
                     fails = 0
                 except Exception:
-                    fails += 1
+                    if wid not in self._refresh:          # closed on purpose by the watchdog: not a failure
+                        fails += 1
                 finally:
                     with self._lock:
+                        self._resp.pop(wid, None)
+                        self._refresh.discard(wid)
+                        self._wwin.pop(wid, None)
+                        self._slow_since.pop(wid, None)
                         self._active.pop(wid, None)
                         st = self._wstat.pop(wid, None)
+                        if st is not None and st[0] == 0 and seg[0] <= seg[1] and not self._stop.is_set():
+                            self._avoid[seg[1]] = link.key          # nothing came over this link for this piece
+                        elif st and st[0] > 0:
+                            self._avoid.pop(seg[1], None)
                         if st and st[0] >= 64 * 1024:
                             el = max(0.2, time.time() - st[1])
                             r = st[0] / el
                             old = self._lrate.get(link.key)
                             self._lrate[link.key] = r if not old else old * 0.6 + r * 0.4
+                            self._lhist.setdefault(link.key, deque(maxlen=20)).append(r)
                         if seg[0] <= seg[1]:
                             self.pending.insert(0, [seg[0], seg[1]])
                 if fails >= 6:

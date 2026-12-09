@@ -1,2 +1,2 @@
 APP_NAME = "Ezy Internet"
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
