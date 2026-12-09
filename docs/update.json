@@ -1,8 +1,8 @@
 {
-  "version": "1.2.3",
-  "notes": "Torrent folder tree, live piece strip per connection, real file names, small files on one fast link, Keep Wi-Fi on popup, name and version in the app.",
+  "version": "1.2.5",
+  "notes": "Steadier speed: stuck connections are reconnected, calmer stream control, failed pieces move to another network.",
   "windows": {
-    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.3/EzyInternet-Setup-1.2.3.exe",
-    "sha256": "c55ccafa2691f0fb0fadcc09562e27a7151a2e5f89c356f745c270bcf1ea65ce"
+    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.5/EzyInternet-Setup-1.2.5.exe",
+    "sha256": "03d913f3db76226f2c1cf352f237f21280787816d13ef8cd2e1036fd0af79a6d"
   }
 }
