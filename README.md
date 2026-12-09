@@ -1,11 +1,57 @@
+<div align="center">
+
+<img src="docs/img/logo.png" width="88" alt="Ezy Internet logo">
+
 # Ezy Internet
 
-**Website:** https://smrutiranjan30.github.io/ezy-internet/ · **Download for Windows:** [latest release](https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest)
+**Use Wi-Fi, Ethernet and your phone's internet at the same time — for one download.**
+Free, open-source download manager for Windows and Linux that shows which connection fetches every piece.
 
-![Ezy Internet showing which connection downloads each piece](docs/img/dark_tor_pieces.png)
+[![Latest release](https://img.shields.io/github/v/release/SMRUTIRANJAN30/ezy-internet?color=e8a23a&label=download)](https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/SMRUTIRANJAN30/ezy-internet/total?color=e8a23a)](https://github.com/SMRUTIRANJAN30/ezy-internet/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3a3a3a)](LICENSE)
+[![Windows | Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3a3a3a)](#install)
+[![Stars](https://img.shields.io/github/stars/SMRUTIRANJAN30/ezy-internet?style=social)](https://github.com/SMRUTIRANJAN30/ezy-internet/stargazers)
 
-A download manager for Windows and Linux that uses **all your internet connections at once**:
-Ethernet, Wi-Fi, a phone hotspot, USB tethering, Bluetooth tethering and mobile broadband.
+### [⬇ Download for Windows](https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest/download/EzyInternet-Setup-x64.exe) · [Website](https://smrutiranjan30.github.io/ezy-internet/) · [How it works](#what-it-does)
+
+<img src="docs/img/dark_tor_pieces.png" width="860" alt="Ezy Internet: every piece of the file, coloured by the connection downloading it">
+
+</div>
+
+## Why
+
+Your laptop often has two or three internet connections — home Wi-Fi, a cable, a phone over USB — but Windows
+downloads over just one. Ezy Internet splits each file into pieces and fetches them over **all of them at once**,
+then shows you, piece by piece, which connection did what. No VPN, no server in the middle, no account.
+
+**Measured, not promised** (real runs on one home PC, cable + Wi-Fi + phone):
+
+| Test | Result |
+|---|---|
+| 140 MB file over 3 connections | **11–12 s**, about **12 MB/s** average |
+| Public Debian torrent, first 45 s | **568–701 MB**, peak **23.8 MB/s** (1.2.6 torrent boost, +35–50 % over 1.2.5) |
+| Stuck connections in a 300 MB download | unfinished after 400 s without the rescue, **done in 194 s** with it |
+
+Honest limits, shown in the app too: two connections from the **same router** are one internet line and can't
+beat your plan; a torrent is never faster than the people sharing it.
+
+## Highlights
+
+- **Every connection at once** — Ethernet, Wi-Fi, USB/Bluetooth tethering, hotspots, mobile broadband; links that join mid-download are used straight away.
+- **See everything** — live piece map coloured by connection, per-link speed, latency, jitter, loss and health.
+- **Steady** — stuck connections are reconnected, failed pieces move to another network, slow pieces at the end are handed to faster links.
+- **Torrents and magnets** — folder tree with per-file choice, watch-while-downloading, router port (UPnP) check.
+- **Safe** — SHA-256 check, auto-update verified by checksum, nothing changed on your system without asking.
+- **Yours** — no account, no telemetry, MIT licence. English · हिन्दी · Español.
+
+<a id="install"></a>
+## Install
+
+- **Windows 10/11:** [EzyInternet-Setup-x64.exe](https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest/download/EzyInternet-Setup-x64.exe) (SmartScreen may warn because it isn't code-signed yet: *More info → Run anyway*).
+- **Linux / from source:** see [Run](#run) below.
+
+If Ezy Internet is useful to you, a ⭐ on GitHub helps other people find it.
 
 ## What it does
 

@@ -1,8 +1,8 @@
 {
-  "version": "1.2.5",
-  "notes": "Steadier speed: stuck connections are reconnected, calmer stream control, failed pieces move to another network.",
+  "version": "1.2.6",
+  "notes": "Torrent boost: torrents reach full speed sooner and download 35-50% more in the first minute.",
   "windows": {
-    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.5/EzyInternet-Setup-1.2.5.exe",
-    "sha256": "03d913f3db76226f2c1cf352f237f21280787816d13ef8cd2e1036fd0af79a6d"
+    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.6/EzyInternet-Setup-1.2.6.exe",
+    "sha256": "ffd663563050b23c84112749abde9037b075f21587ca67a494da40c044fb1259"
   }
 }
