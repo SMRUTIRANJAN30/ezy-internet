@@ -74,9 +74,12 @@ class LinkHealth:
             return UNKNOWN
         if loss >= 50:
             return DOWN
-        if loss > 5 or (jit or 0) > 60 or (lat or 0) > 400:
-            return DEGRADED
-        return HEALTHY
+        # hysteresis: easy to enter "degraded", a clear improvement is needed to leave it,
+        # so a link hovering near a limit does not flip state every few seconds
+        was = getattr(self, "_deg", False)
+        f = 0.75 if was else 1.0
+        self._deg = loss > 5 * f or (jit or 0) > 60 * f or (lat or 0) > 400 * f
+        return DEGRADED if self._deg else HEALTHY
 
     @property
     def score(self):
@@ -136,6 +139,7 @@ class HealthMonitor:
     def __init__(self, links_fn, on_event=None):
         self.links_fn = links_fn             # returns current Link list
         self.on_event = on_event             # callback(level, text)
+        self._cand = {}                      # link -> [state seen, rounds in a row]
         self.data = {}                       # key -> LinkHealth
         self._state = {}
         self._lock = threading.Lock()
@@ -212,6 +216,13 @@ class HealthMonitor:
                                         "Open a browser on this network and sign in.")
         for l in links:
             st = self.get(l.key).state if l.usable else DOWN
+            # announce a change only when it lasted 3 rounds (about 6 s); going down is reported at once
+            cand = self._cand.get(l.key)
+            if cand is None or cand[0] != st:
+                cand = self._cand[l.key] = [st, 0]
+            cand[1] += 1
+            if st != DOWN and cand[1] < 3 and self._state.get(l.key) is not None:
+                continue
             old = self._state.get(l.key)
             if old is not None and st != old and st != UNKNOWN and old != UNKNOWN:
                 why = self.get(l.key).reasons()

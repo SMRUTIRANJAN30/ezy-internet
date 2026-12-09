@@ -395,7 +395,8 @@ class Task:
 
 class HttpTask(Task):
     kind = "http"
-    MIN_STEAL = 2 * 1024 * 1024
+    MIN_SPLIT = 128 * 1024       # never cut a piece into parts smaller than this
+    WORTH_SECS = 2.0             # only help with a piece that needs longer than this to finish
 
     def __init__(self, manager, url, save_dir, tid=None, headers=None):
         super().__init__(manager, tid)
@@ -421,6 +422,9 @@ class HttpTask(Task):
         self._target = {}            # link key -> wanted worker count
         self._codes = {}             # link key -> last HTTP error status
         self._seg_start = {}         # worker id -> where its current piece started
+        self._wstat = {}             # worker id -> [bytes on current piece, start time]
+        self._fh = None              # shared file handle while a split download runs
+        self._lrate = {}             # link key -> measured speed of ONE stream (bytes/s, smoothed)
         self.piece_size = 0
         m = re.search(r"#sha256=([0-9a-fA-F]{64})", url)
         if m:                        # links like https://host/file.iso#sha256=... carry their checksum
@@ -703,6 +707,17 @@ class HttpTask(Task):
             self.pending = [[s, min(s + piece, self.total) - 1] for s in range(0, self.total, piece)]
             self.done = 0
         self._active = {}
+        self._fh = open(part, "r+b")          # one shared handle: writes happen under the lock
+        try:
+            self._multi_loop(part)
+        finally:
+            with self._lock:
+                fh, self._fh = self._fh, None
+            fh.close()                         # slow streams still waiting on the network just stop writing
+        if not self._stop.is_set() and self.done < self.total:
+            raise RuntimeError("Download incomplete")
+
+    def _multi_loop(self, part):
         self.status = DOWNLOADING
         workers = {}
         wid = 0
@@ -743,9 +758,9 @@ class HttpTask(Task):
                     self.links_used.add(link.key)
                     th.start()
             with self._lock:
-                finished = not self.pending and not self._active
-            if finished and self.done >= self.total:
-                break
+                left = bool(self.pending) or any(sg[0] <= sg[1] for sg in self._active.values())
+            if not left and self.done >= self.total:
+                break                          # every byte is here: don't wait for stalled streams
             if not any(t.is_alive() for t in workers.values()):
                 with self._lock:
                     left = bool(self.pending)
@@ -755,11 +770,10 @@ class HttpTask(Task):
                         raise RuntimeError(EXPIRED_MSG.format(code=list(self._codes.values())[0]))
                     raise RuntimeError("All connections dropped - press resume to continue")
             time.sleep(0.4)
+        deadline = time.time() + 2
         for t in workers.values():
-            t.join(timeout=5)
+            t.join(timeout=max(0.0, deadline - time.time()))
         self.streams = {}
-        if not self._stop.is_set() and self.done < self.total:
-            raise RuntimeError("Download incomplete")
 
     def _auto_tune(self, key):
         """Hill-climb the number of parallel streams on one connection: add 2 while it keeps
@@ -774,6 +788,13 @@ class HttpTask(Task):
         sp = self.link_speed.get(key, 0)
         if self.mgr.pref(key).get("speed_kbs") or self.mgr.settings.get("slow_mode"):
             return c["n"]            # a speed limit is holding the speed down: more streams can't help
+        top = max(self.link_speed.values(), default=0)
+        if top > 1e6 and sp < top * 0.05:
+            if c["n"] > 2:
+                self._log(f"{self.mgr.nm(key)} is far slower than your other connections: kept to 2 streams, "
+                          "and its pieces are handed to faster connections near the end.")
+            c["n"], c["grow"], c["hold"] = min(c["n"], 2), False, now + 30
+            return c["n"]
         if c["grow"]:
             if c["prev"] <= 0 or sp > c["prev"] * 1.10:
                 c["prev"] = max(sp, 1.0)
@@ -797,30 +818,78 @@ class HttpTask(Task):
                 return True
         return False
 
+    def _stream_rate(self, key):
+        """Speed one stream of this connection reaches (bytes/s); 0 if not measured yet."""
+        r = self._lrate.get(key, 0.0)
+        if not r:
+            n = max(1, self._running.get(key, 0))
+            r = self.link_speed.get(key, 0.0) / n
+        return r
+
+    def _wid_rate(self, wid):
+        st = self._wstat.get(wid)
+        if not st:
+            return 0.0
+        el = time.time() - st[1]
+        if el < 1.5:                 # just started: use the usual speed of its connection instead
+            return self._stream_rate(self._active_link.get(wid))
+        return st[0] / el
+
+    def _pick_victim(self, thief_wid, thief_key):
+        """End-game. Find the piece that will finish LAST and decide how much of it the asking stream
+        should take: all of it (take-over) when the asker is much faster, else a speed-weighted part.
+        Returns (segment, cut) - the asker fetches [cut, segment end] - or None. Call with the lock held."""
+        mine = self._stream_rate(thief_key)
+        best = None
+        for wid, seg in self._active.items():
+            if wid == thief_wid:
+                continue
+            left = seg[1] - seg[0] + 1
+            if left <= 0:
+                continue
+            vr = self._wid_rate(wid)
+            eta = left / max(vr, 1.0)
+            if best is None or eta > best[0]:
+                best = (eta, seg, vr, left)
+        if best is None:
+            return None
+        eta, seg, vr, left = best
+        if eta < self.WORTH_SECS:
+            return None
+        if vr and mine and mine <= vr * 4 and left >= 2 * self.MIN_SPLIT:
+            share = mine / (mine + vr)           # similar speeds: split so both parts end together
+            take = max(self.MIN_SPLIT, int(left * share))
+            if left - take >= self.MIN_SPLIT:
+                return seg, seg[1] - take + 1
+        if mine and left / mine >= eta:          # a take-over only helps if the asker is quicker
+            return None
+        return seg, seg[0]                       # take the whole rest (the slow stream stops)
+
     def _stealable(self):
-        return any(s[1] - s[0] + 1 >= self.MIN_STEAL for s in self._active.values())
+        """Is any running piece slow enough that another stream should help? (lock held)"""
+        return any(seg[1] >= seg[0] and (seg[1] - seg[0] + 1) / max(self._wid_rate(w), 1.0) > self.WORTH_SECS
+                   for w, seg in self._active.items())
 
     def _take(self, wid, key=None):
         with self._lock:
             self._active_link[wid] = key
             if self.pending:
                 seg = self.pending.pop(0)
-                self._active[wid] = seg
-                self._seg_start[wid] = seg[0]
-                return seg
-            # end-game: split the biggest piece another connection is still on
-            victim = max(self._active.values(), key=lambda s: s[1] - s[0], default=None)
-            if victim and victim[1] - victim[0] + 1 >= self.MIN_STEAL:
-                mid = victim[0] + (victim[1] - victim[0] + 1) // 2
-                seg = [mid, victim[1]]
-                victim[1] = mid - 1
-                self._active[wid] = seg
-                self._seg_start[wid] = mid
+            else:
+                pick = self._pick_victim(wid, key)
+                if not pick:
+                    return None
+                victim, cut = pick
+                seg = [cut, victim[1]]
+                victim[1] = cut - 1                 # the other stream stops at the cut
                 if not self._steal_logged:
                     self._steal_logged = True
-                    self._log("Final stretch: slow pieces are split so faster connections help finish them.")
-                return seg
-            return None
+                    self._log("Final stretch: pieces stuck on a slower connection are handed to a faster one, "
+                              "so the end of the download does not crawl.")
+            self._active[wid] = seg
+            self._seg_start[wid] = seg[0]
+            self._wstat[wid] = [0, time.time()]
+            return seg
 
     def _worker(self, link, wid, part):
         with self._lock:
@@ -836,8 +905,8 @@ class HttpTask(Task):
     def _worker_loop(self, link, wid, part):
         sess = self._session(link)
         fails = 0
-        with open(part, "r+b") as f:
-            while not self._stop.is_set():
+        if True:
+            while not self._stop.is_set() and self._fh is not None:
                 if link.key in self._dead_links or link.key not in {l.key for l in self.mgr.active_links()}:
                     return
                 if self._too_many(link.key):
@@ -860,16 +929,18 @@ class HttpTask(Task):
                             if self._stop.is_set():
                                 break
                             with self._lock:
-                                pos, end = seg[0], seg[1]
-                            n = min(len(data), end - pos + 1)
-                            if n <= 0:
-                                break
-                            f.seek(pos)
-                            f.write(data[:n] if n < len(data) else data)
-                            with self._lock:
+                                fh = self._fh
+                                n = min(len(data), seg[1] - seg[0] + 1)   # part may have been handed over
+                                if fh is None or n <= 0:
+                                    break
+                                fh.seek(seg[0])
+                                fh.write(data[:n] if n < len(data) else data)
                                 seg[0] += n
                                 self.done += n
                                 self.link_total[link.key] = self.link_total.get(link.key, 0) + n
+                                st = self._wstat.get(wid)
+                                if st:
+                                    st[0] += n
                             self.mgr.throttle(link.key, n, self._stop, self)
                             if seg[0] > seg[1]:
                                 break
@@ -879,6 +950,12 @@ class HttpTask(Task):
                 finally:
                     with self._lock:
                         self._active.pop(wid, None)
+                        st = self._wstat.pop(wid, None)
+                        if st and st[0] >= 64 * 1024:
+                            el = max(0.2, time.time() - st[1])
+                            r = st[0] / el
+                            old = self._lrate.get(link.key)
+                            self._lrate[link.key] = r if not old else old * 0.6 + r * 0.4
                         if seg[0] <= seg[1]:
                             self.pending.insert(0, [seg[0], seg[1]])
                 if fails >= 6:

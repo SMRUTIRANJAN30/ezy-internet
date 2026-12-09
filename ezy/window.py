@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu,
                                QMessageBox, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import APP_NAME, APP_VERSION, api, updater
+from . import APP_NAME, APP_VERSION, api, integration, updater
 from . import theme as T
 from .i18n import tr
 from .icons import app_icon, icon, logo_pixmap, pixmap
@@ -194,6 +194,10 @@ class MainWindow(QMainWindow):
         self.bridge.choose.connect(self._choose, Qt.QueuedConnection)   # never open a dialog inside tick()
         self.bridge.event.connect(self._on_event)
         self.bridge.update.connect(self._on_update)
+        self.bridge.call.connect(lambda fn: fn())
+        mgr._wifi_fix_cb = lambda: self.run_wifi_fix()
+        self._wifi_warned = False
+        self._wifi_check_n = 0
         mgr.on_choose = lambda t: self.bridge.choose.emit(t)
         mgr.on_event = lambda lvl, txt: self.bridge.event.emit(lvl, txt)
         self.tour = None
@@ -392,6 +396,11 @@ class MainWindow(QMainWindow):
         self._side_links(active, rates)
         self.downloads.update_overview(active, rates)
         self.mgr.health.feed_rates({l.key: rates.get(l.key, (0, 0)) for l in links if l.usable})
+        self._wifi_check_n += 1
+        if not self._wifi_warned and self._wifi_check_n % 20 == 1 and integration.wifi_dropped_by_windows(links):
+            self._wifi_warned = True
+            self.mgr.event("bad", "Windows switched Wi-Fi off because another connection has internet. "
+                                  "Open Connections and press 'Keep Wi-Fi on' to use both.")
         idx = self.stack.currentIndex()
         if idx == 0:
             self.downloads.update_view()
@@ -529,6 +538,25 @@ class MainWindow(QMainWindow):
             self.api.shutdown()
             self.api.server_close()
             self.api = None
+
+    def run_wifi_fix(self, done=None, undo=False):
+        """Ask Windows (admin prompt) to keep Wi-Fi on next to other links, or restore its default."""
+        self.toast("Windows will ask for administrator permission…")
+
+        def work():
+            try:
+                ok, msg = (integration.restore_wifi_rule() if undo else integration.keep_wifi_connected())
+            except Exception as ex:
+                ok, msg = False, f"Could not change the Windows rule: {ex}"
+            self.bridge.toast.emit(msg, not ok)
+            if ok:
+                self.mgr.event("info", "Windows rule changed by you: " + ("default restored." if undo else
+                                                                         "Wi-Fi stays on with other connections."))
+                self.mgr.monitor.rescan()
+                self._wifi_warned = False
+            if done:
+                self.bridge.call.emit(done)
+        threading.Thread(target=work, daemon=True).start()
 
     def restart(self):
         self.mgr.shutdown()

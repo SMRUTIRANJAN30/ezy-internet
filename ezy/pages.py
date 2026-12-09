@@ -481,6 +481,10 @@ class DownloadsPage(QWidget):
         self.big_mbps = CountLabel(fmt_mbps)
         self.big_mbps.setObjectName("Muted")
         left.addWidget(self.big_mbps)
+        self.idle_note = label("Nothing is downloading in Ezy right now. This is the normal traffic of your "
+                               "computer (browser, Windows, other apps).", "Faint", wrap=True)
+        self.idle_note.hide()
+        left.addWidget(self.idle_note)
         left.addSpacing(8)
         self.chips = QVBoxLayout()
         self.chips.setSpacing(6)
@@ -846,6 +850,7 @@ class DownloadsPage(QWidget):
         total = sum(vals.values())
         self.big.setValue(total)
         self.big_mbps.setValue(total)
+        self.idle_note.setVisible(not any(t.active for t in self.mgr.tasks))
         self.graph.push(vals, colors)
         n = len(links)
         act = sum(1 for t in self.mgr.tasks if t.active)
@@ -1461,6 +1466,7 @@ class Bridge(QObject):
     choose = Signal(object)
     event = Signal(str, str)
     update = Signal(object, str, bool)
+    call = Signal(object)            # run a function on the UI thread
 
 
 class LinkCard(QFrame):
@@ -1755,6 +1761,7 @@ class ConnectionsPage(QWidget):
         super().__init__()
         self.mgr, self.win = mgr, window
         self.cards = {}
+        self._n_wfix, self._wfix_last = 0, False
         self.testing = False
         self.results = {}
         root = QVBoxLayout(self)
@@ -1847,6 +1854,22 @@ class ConnectionsPage(QWidget):
         self.warn.hide()
         root.addWidget(self.warn)
 
+        # Windows switched Wi-Fi off because another link is connected
+        self.wfix = QFrame()
+        self.wfix.setObjectName("Clip")
+        fl = QHBoxLayout(self.wfix)
+        fl.setContentsMargins(14, 10, 10, 10)
+        fl.addWidget(icon_label("wifi", T.ACCENT, 18), 0, Qt.AlignTop)
+        fl.addWidget(label("Windows turned your Wi-Fi off because another connection (Ethernet or phone USB tethering) "
+                           "has internet. This is a Windows rule (“minimize simultaneous connections”), so Ezy cannot "
+                           "use Wi-Fi. Press the button to keep Wi-Fi on together with your other connections. Windows "
+                           "will ask for administrator permission. You can undo it in Settings.", wrap=True), 1)
+        self.b_wfix = btn("Keep Wi-Fi on", "wifi", "Primary", color=T.ON_ACCENT)
+        self.b_wfix.clicked.connect(self.fix_wifi)
+        fl.addWidget(self.b_wfix, 0, Qt.AlignVCenter)
+        self.wfix.hide()
+        root.addWidget(self.wfix)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1858,6 +1881,11 @@ class ConnectionsPage(QWidget):
         self.scroll.setWidget(inner)
         root.addWidget(self.scroll, 1)
         self.win.bridge.speed_result.connect(self._on_result)
+
+    def fix_wifi(self):
+        self.b_wfix.setEnabled(False)
+        self.b_wfix.setText("Waiting for permission…")
+        self.win.run_wifi_fix(lambda: (self.b_wfix.setEnabled(True), self.b_wfix.setText("Keep Wi-Fi on")))
 
     def set_strategy(self, key):
         self.mgr.settings["strategy"] = key
@@ -1964,7 +1992,11 @@ class ConnectionsPage(QWidget):
             self.rank.setText("Fastest → slowest:  " + "  ›  ".join(l.name for l in ranked))
         else:
             self.rank.setText("Run a speed test to rank your connections")
-        self.tip.setVisible(len(usable) == 1)
+        dropped = integration.wifi_dropped_by_windows(links) if self._n_wfix % 10 == 0 else self._wfix_last
+        self._n_wfix += 1
+        self._wfix_last = dropped
+        self.wfix.setVisible(dropped)
+        self.tip.setVisible(len(usable) == 1 and not dropped)
         msgs = []
         for grp in self.mgr.shared_groups():
             msgs.append(f"{' and '.join(self.mgr.nm(k) for k in grp)} reach the internet through the SAME line (same public IP "
@@ -1989,7 +2021,13 @@ def suggestions(mgr):
     usable = [l for l in links if l.usable]
     active = mgr.active_links()
     hl = {l.key: mgr.health.get(l.key) for l in links}
-    if len(usable) == 1:
+    if integration.wifi_dropped_by_windows(links):
+        out.append(("bad", "Windows switched your Wi-Fi off",
+                    "Another connection (Ethernet or phone USB tethering) has internet, and Windows' default rule "
+                    "'minimize simultaneous connections' then disconnects Wi-Fi. Ezy can only combine connections that "
+                    "Windows keeps on. Needs administrator permission; can be undone in Settings.",
+                    "Keep Wi-Fi on", lambda: mgr._wifi_fix_cb and mgr._wifi_fix_cb()))
+    elif len(usable) == 1:
         out.append(("info", "Only one internet connection is online",
                     "Combining needs at least two connections from different sources (for example home Wi-Fi plus phone "
                     "USB tethering).", None, None))
@@ -2370,6 +2408,22 @@ class SettingsPage(QWidget):
             st = "Per-device binding: available" if netinfo.CAN_BIND_DEVICE else "Per-device binding: not permitted (run the routing script or grant CAP_NET_RAW)"
             l.addWidget(label(st, "Faint"))
 
+        if sys.platform.startswith("win"):
+            l = section("Windows connection rule", "By default Windows disconnects Wi-Fi when Ethernet or phone USB "
+                        "tethering has internet. Ezy needs both to stay on to combine them.")
+            self.wrule = label("", "Muted", wrap=True)
+            l.addWidget(self.wrule)
+            wr = QHBoxLayout()
+            b_on = btn("Keep Wi-Fi on", "wifi")
+            b_on.clicked.connect(lambda: self.win.run_wifi_fix(self._show_wrule))
+            b_off = btn("Restore Windows default", name="Ghost")
+            b_off.clicked.connect(lambda: self.win.run_wifi_fix(self._show_wrule, undo=True))
+            wr.addWidget(b_on)
+            wr.addWidget(b_off)
+            wr.addStretch()
+            l.addLayout(wr)
+            self._show_wrule()
+
         l = section("Appearance and language", "Changes apply after restarting the app.")
         from . import i18n
         self.theme_box = QComboBox()
@@ -2408,6 +2462,11 @@ class SettingsPage(QWidget):
         l.addWidget(label("Command line (while the app is running):  EzyInternet.exe --cli status   ·   interfaces   ·   "
                           "downloads   ·   add URL   ·   pause all   ·   slow on   ·   report FILE", "Mono", wrap=True))
         root.addStretch()
+
+    def _show_wrule(self):
+        pol = integration.wifi_policy()
+        self.wrule.setText("Now: Wi-Fi stays on together with other connections ✓" if pol == 0 else
+                           "Now: Windows default — Wi-Fi is switched off when Ethernet or USB tethering has internet.")
 
     def _restart_needed(self, key, val):
         self._set(key, val)

@@ -5,7 +5,7 @@
 ; Installs per user (no admin rights needed).
 
 #define AppName "Ezy Internet"
-#define AppVersion "1.2.0"
+#define AppVersion "1.2.1"
 #define AppExe "EzyInternet.exe"
 
 [Setup]

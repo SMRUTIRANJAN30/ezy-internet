@@ -111,3 +111,75 @@ def handlers_registered():
         except OSError:
             return False
     return os.path.exists(os.path.expanduser("~/.local/share/applications/ezyinternet.desktop"))
+
+
+# ---------------------------------------------------------------- Windows: keep Wi-Fi on next to other links
+# Windows' "Minimize the number of simultaneous connections" rule (on by default) disconnects Wi-Fi as soon as a
+# wired-looking link (Ethernet, phone USB tethering) has internet. Ezy cannot use a link Windows has switched off.
+WCM_KEY = r"SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy"
+
+
+def wifi_policy():
+    """fMinimizeConnections value, or None when not set (Windows then minimizes connections)."""
+    if not sys.platform.startswith("win"):
+        return 0
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, WCM_KEY) as k:
+            return int(winreg.QueryValueEx(k, "fMinimizeConnections")[0])
+    except OSError:
+        return None
+
+
+def wifi_dropped_by_windows(links):
+    """True when a Wi-Fi adapter is off while another link has internet and Windows' rule is active."""
+    from . import netinfo
+    if not sys.platform.startswith("win") or wifi_policy() == 0:
+        return False
+    wifi_off = [l for l in links if l.kind == netinfo.WIFI and not l.usable]
+    others_on = [l for l in links if l.kind != netinfo.WIFI and l.usable]
+    return bool(wifi_off and others_on)
+
+
+def last_wifi_profile():
+    """Name of the Wi-Fi profile this PC connected to most recently (from the WLAN event log)."""
+    ps = ("Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-WLAN-AutoConfig/Operational';Id=8001} "
+          "-MaxEvents 1 | ForEach-Object { ([xml]$_.ToXml()).Event.EventData.Data | "
+          "Where-Object Name -eq 'ProfileName' | ForEach-Object '#text' }")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=15,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        return out.splitlines()[-1].strip() if out else ""
+    except Exception:
+        return ""
+
+
+def _elevated(cmd):
+    """Run one cmd.exe line as administrator (Windows shows its permission prompt). True if it ran."""
+    arg = cmd.replace("'", "''")
+    ps = f"try {{ $p = Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '/c {arg}'; exit $p.ExitCode }} catch {{ exit 1223 }}"
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=180,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return r.returncode == 0
+
+
+def keep_wifi_connected():
+    """Turn the rule off (asks for admin permission) and reconnect Wi-Fi. Returns a message for the user."""
+    profile = last_wifi_profile()
+    ok = _elevated(f'reg add "HKLM\\{WCM_KEY}" /v fMinimizeConnections /t REG_DWORD /d 0 /f '
+                   '& gpupdate /target:computer /force')
+    if not ok or wifi_policy() != 0:
+        return False, "Not changed: administrator permission was not given."
+    if profile:
+        subprocess.run(["netsh", "wlan", "connect", f"name={profile}"], capture_output=True, timeout=20,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return True, (f"Done. Windows will now keep Wi-Fi connected together with your other connections. "
+                      f"Reconnecting to “{profile}”… it joins the download automatically in a few seconds.")
+    return True, ("Done. Windows will now keep Wi-Fi connected together with your other connections. "
+                  "Click your Wi-Fi network in the Windows taskbar to connect it again.")
+
+
+def restore_wifi_rule():
+    """Undo: give the decision back to Windows' default."""
+    ok = _elevated(f'reg delete "HKLM\\{WCM_KEY}" /v fMinimizeConnections /f & gpupdate /target:computer /force')
+    return ok, ("Windows' default rule is back." if ok else "Not changed: administrator permission was not given.")

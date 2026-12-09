@@ -226,3 +226,44 @@ def test_api_token_and_origin():
     assert get("/ping", {"Origin": "https://evil.com"}) == 403
     assert get("/ping", {}) == 200
     srv.shutdown()
+
+
+# ---------------------------------------------------------------- end-game: slow pieces move to the fast link
+def _endgame_task():
+    t = engine.HttpTask.__new__(engine.HttpTask)
+    t._lock = threading.Lock()
+    t.pending, t._active, t._active_link, t._seg_start, t._wstat = [], {}, {}, {}, {}
+    t._running, t.link_speed, t._steal_logged = {"fast": 3, "slow": 2}, {"fast": 6e6, "slow": 1e5}, True
+    t._lrate = {"fast": 2e6, "slow": 2e4}
+    return t
+
+
+def test_endgame_takeover_from_slow_link():
+    t = _endgame_task()
+    now = time.time()
+    t._active = {1: [0, 999_999], 2: [1_000_000, 1_099_999]}          # 1 MB left on slow, 100 KB on slow
+    t._active_link = {1: "slow", 2: "slow"}
+    t._wstat = {1: [200_000, now - 10], 2: [50_000, now - 10]}       # both crawl at 20 KB/s / 5 KB/s
+    assert t._stealable()
+    seg = t._take(9, "fast")
+    assert seg == [0, 999_999] and t._active[1][1] < t._active[1][0]   # whole rest taken, slow stream stops
+    seg2 = t._take(10, "fast")
+    assert seg2 == [1_000_000, 1_099_999]
+
+
+def test_endgame_split_between_equal_links():
+    t = _endgame_task()
+    t._lrate = {"a": 1e6, "b": 1e6}
+    t._active = {1: [0, 9_999_999]}
+    t._active_link = {1: "a"}
+    t._wstat = {1: [1_000_000, time.time() - 1]}
+    seg = t._take(2, "b")
+    assert 4_000_000 < seg[0] < 6_000_000 and t._active[1][1] == seg[0] - 1   # roughly half each
+
+
+def test_endgame_leaves_nearly_done_piece_alone():
+    t = _endgame_task()
+    t._active = {1: [0, 99_999]}                                          # 100 KB at 2 MB/s = 0.05 s
+    t._active_link = {1: "fast"}
+    t._wstat = {1: [4_000_000, time.time() - 2]}
+    assert t._take(2, "fast") is None and not t._stealable()
