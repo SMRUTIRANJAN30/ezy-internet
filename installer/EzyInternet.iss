@@ -5,7 +5,7 @@
 ; Installs per user (no admin rights needed).
 
 #define AppName "Ezy Internet"
-#define AppVersion "1.2.3"
+#define AppVersion "1.2.4"
 #define AppExe "EzyInternet.exe"
 
 [Setup]
@@ -68,3 +68,22 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// On uninstall, offer to remove the download list, settings and history too, so a later install starts fresh.
+// Downloaded files in the user's Downloads folder are never touched.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Data: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    Data := ExpandConstant('{userappdata}\EzyInternet');
+    // silent uninstalls (used by updates) always keep the data
+    if DirExists(Data) and (not UninstallSilent) then
+      if MsgBox('Also delete your Ezy Internet download list, settings and history?' + #13#10#13#10 +
+                'Choose Yes for a completely fresh start next time. Your downloaded files are NOT deleted.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(Data, True, True, True);
+  end;
+end;

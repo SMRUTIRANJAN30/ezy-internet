@@ -807,7 +807,33 @@ class DownloadsPage(QWidget):
             r = QMessageBox.question(self, "Delete file", f"Remove “{task.name}” and delete its file from disk?")
             if r != QMessageBox.Yes:
                 return
-        self.mgr.remove(task, delete)
+            self.mgr.remove(task, True)
+            return
+        finished = task.status in (engine.DONE, engine.SEEDING)
+        if not finished and task.done <= 0 and task.status != engine.PAUSED:
+            self.mgr.remove(task, True)          # nothing downloaded yet: nothing to keep
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Remove download")
+        if finished:
+            box.setText(f"Remove “{task.name}” from the list?")
+            box.setInformativeText("The downloaded file stays on your computer unless you choose to delete it.")
+            keep = box.addButton("Remove from list", QMessageBox.AcceptRole)
+            dele = box.addButton("Remove and delete file", QMessageBox.DestructiveRole)
+            box.setDefaultButton(keep)
+        else:
+            box.setText(f"“{task.name}” is not finished ({task.progress * 100:.0f}%, {fmt_bytes(task.done)}).")
+            box.setInformativeText("An unfinished download cannot be opened. Delete the part that was downloaded, "
+                                   "or keep it on disk (for example to continue it later in another app).")
+            dele = box.addButton("Remove and delete unfinished data", QMessageBox.DestructiveRole)
+            keep = box.addButton("Remove, keep data", QMessageBox.AcceptRole)
+            box.setDefaultButton(dele)
+        box.addButton(QMessageBox.Cancel)
+        box.exec()
+        if box.clickedButton() is dele:
+            self.mgr.remove(task, True)
+        elif box.clickedButton() is keep:
+            self.mgr.remove(task, False)
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls() or e.mimeData().hasText():
@@ -2299,9 +2325,22 @@ def suggestions(mgr):
                     "USB tethering).", None, None))
     for grp in mgr.shared_groups():
         names = " and ".join(mgr.nm(k) for k in grp)
-        out.append(("warn", f"{names} share one internet line",
-                    f"Both reach the internet from the same public IP ({mgr.public_ip.get(grp[0], '')}), so using them "
-                    "together cannot add speed.", None, None))
+        gw = next((l.gateway for l in links if l.key == grp[0]), "")
+        out.append(("warn", f"{names} use one internet line",
+                    f"They go through the same router ({gw}), so together they can never be faster than your internet "
+                    "plan. Using both still helps a little (more parallel streams), but for real extra speed the second "
+                    "connection must come from a different provider: phone data with good 4G/5G signal, or another "
+                    "Wi-Fi.", None, None))
+    try:
+        po, pnote = mgr.torrents.port_state()
+    except Exception:
+        po, pnote = None, ""
+    if po is False and any(t.kind == "torrent" and t.active for t in mgr.tasks):
+        out.append(("warn", "Torrent port is closed on your router",
+                    pnote + " Fix: open your router's page in a browser (the address of your connection's "
+                    "gateway, for example " + (usable[0].gateway if usable else "192.168.1.1") + "), sign in, and turn "
+                    "on UPnP. If your provider uses carrier NAT (common with mobile and some fibre plans), "
+                    "the port stays closed anyway; then only more seeders help.", None, None))
     for l in usable:
         h = hl[l.key]
         if h.portal:

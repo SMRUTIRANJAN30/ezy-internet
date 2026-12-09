@@ -1011,7 +1011,7 @@ class TorrentEngine:
                 "user_agent": "EzyInternet/1.0 libtorrent/" + lt.__version__,
                 "enable_dht": True, "enable_lsd": True, "enable_upnp": True, "enable_natpmp": True,
                 "connections_limit": 800, "active_downloads": 8, "active_seeds": 8, "active_limit": 16,
-                "alert_mask": 0,
+                "alert_mask": int(lt.alert.category_t.port_mapping_notification),
             })
             for r in ("router.bittorrent.com:6881", "dht.transmissionbt.com:6881", "router.utorrent.com:6881"):
                 h, p = r.split(":")
@@ -1023,6 +1023,32 @@ class TorrentEngine:
             self.error = str(ex)
             self.ses = None
         self._ifaces = None
+        self.port = port
+        self.port_open = None         # None = not known yet, True = router opened it, False = router refused / no UPnP
+        self.port_note = ""
+        self._pm_ok, self._pm_err, self._pm_t0 = set(), [], time.time()
+
+    def port_state(self):
+        """Did the router open the torrent port (UPnP / NAT-PMP)? Without it only outgoing peer connections work,
+        so torrents find fewer peers. Returns (open: True/False/None, explanation)."""
+        if not self.ses:
+            return None, ""
+        try:
+            for a in self.ses.pop_alerts():
+                n = type(a).__name__
+                if n == "portmap_alert":
+                    self._pm_ok.add(getattr(a, "external_port", 0))
+                elif n == "portmap_error_alert":
+                    self._pm_err.append(a.message())
+        except Exception:
+            pass
+        if self._pm_ok:
+            self.port_open, self.port_note = True, f"Your router opened port {self.port} for torrents (UPnP)."
+        elif self._pm_err or time.time() - self._pm_t0 > 60:
+            self.port_open = False
+            self.port_note = (f"Your router did not open port {self.port} for torrents (UPnP / NAT-PMP is off or not "
+                              "supported). Other people cannot connect to you, so torrents find fewer peers.")
+        return self.port_open, self.port_note
 
     def set_rate_limit(self, bps):
         if self.ses:
@@ -1403,6 +1429,11 @@ class TorrentTask(Task):
         if self.status == CHOOSE:
             out.append(("warn", "Waiting for you: choose which files to download. Click the list icon on this "
                                 "download (or right-click → Choose files…)."))
+        po, _pn = self.mgr.torrents.port_state() if getattr(self.mgr, "torrents", None) else (None, "")
+        if po is False and self.status in ACTIVE_STATES and self.peers < 15:
+            out.append(("warn", "Your router does not let other people connect to you (port closed), so this torrent "
+                                "finds fewer peers. Fix: open your router page and turn on UPnP. Settings > "
+                                "Torrents shows the port."))
         if self.status == DOWNLOADING:
             if self.seeds == 0 and self.peers < 3:
                 out.append(("warn", "Very few people are sharing this torrent. Speed is limited by them, "

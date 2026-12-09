@@ -63,7 +63,7 @@ class Toggle(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedSize(42, 24)
         self._pos = 1.0 if checked else 0.0
-        self._anim = QPropertyAnimation(self, b"pos", self)
+        self._anim = QPropertyAnimation(self, b"knob", self)   # not "pos": that moves the widget itself
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self.toggled.connect(self._go)
@@ -81,7 +81,7 @@ class Toggle(QAbstractButton):
         self._pos = v
         self.update()
 
-    pos = Property(float, getPos, setPos)
+    knob = Property(float, getPos, setPos)
 
     def setCheckedSilently(self, on):
         self.blockSignals(True)

@@ -1,5 +1,17 @@
 # Progress
 
+## 1.2.4 (2026-12-09)
+Same-line detection also compares the home router (gateway): with carrier NAT one line can show different public IPs
+per adapter (e.g. Ethernet and Wi-Fi behind one router getting two different public IPs). Insights explains that such
+connections cannot exceed the plan speed. New torrent port check: Ezy reads the router's UPnP / NAT-PMP answer and, when
+the port stays closed, tells the user on torrent rows and in Insights how to turn UPnP on.
+Fixed: switches (Slow mode and all others) jumped to the corner of their box when clicked: the animation used
+the property name "pos", which is the widget's screen position in Qt. Renamed to "knob"; all 11 switches tested.
+Removing an unfinished download now asks: "Remove and delete unfinished data" (default) or "Remove, keep data";
+before, unfinished torrents left their partial files on disk. Finished downloads: "Remove from list" (default) or
+"Remove and delete file". The uninstaller offers to delete the download list, settings and history for a fresh start
+(never the downloaded files; silent uninstalls keep everything).
+
 ## 1.2.3 (2026-12-09)
 Torrent files as a folder tree everywhere: the download details now show folders and sub-files (before: a flat list
 of names) with tick boxes (a folder ticks everything inside), size, progress and priority (right-click: download

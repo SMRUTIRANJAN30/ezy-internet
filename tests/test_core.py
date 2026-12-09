@@ -303,3 +303,15 @@ def test_download_file_names():
              ("https://x.com/dl", "application/zip", 'attachment; filename="Report 2026.zip"', "Report 2026.zip")]
     for url, ct, cd, want in cases:
         assert name_from_response(R(url, ct, cd), url) == want, (url, want)
+
+
+def test_shared_line_by_router_or_public_ip():
+    from types import SimpleNamespace as NS
+    from ezy.manager import Manager
+    L = lambda k, gw: NS(key=k, gateway=gw, usable=True)
+    m = NS(public_ip={"eth": "203.0.113.10", "wifi": "203.0.113.77", "phone": "198.51.100.5"},
+           links=lambda: [L("eth", "192.168.1.1"), L("wifi", "192.168.1.1"), L("phone", "10.20.30.1")])
+    assert Manager.shared_groups(m) == [["eth", "wifi"]]          # same router, different carrier-NAT IPs
+    m.public_ip = {"a": "1.2.3.4", "b": "1.2.3.4"}
+    m.links = lambda: [L("a", "192.168.1.1"), L("b", "10.0.0.1")]
+    assert Manager.shared_groups(m) == [["a", "b"]]                # same public IP

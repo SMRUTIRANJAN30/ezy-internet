@@ -248,10 +248,30 @@ class Manager:
             time.sleep(4)
 
     def shared_groups(self):
-        by = {}
-        for k, ip in self.public_ip.items():
-            by.setdefault(ip, []).append(k)
-        return [sorted(v) for v in by.values() if len(v) > 1]
+        """Connections that use one internet line: same public IP, or the same home router (same gateway).
+        Providers with carrier NAT can show different public IPs for one line, so the router check matters."""
+        keys = [l.key for l in self.links() if l.usable]
+        parent = {k: k for k in keys}
+
+        def root(k):
+            while parent[k] != k:
+                k = parent[k]
+            return k
+        by_ip, by_gw = {}, {}
+        for l in self.links():
+            if l.key not in parent:
+                continue
+            if self.public_ip.get(l.key):
+                by_ip.setdefault(self.public_ip[l.key], []).append(l.key)
+            if l.gateway:
+                by_gw.setdefault(l.gateway, []).append(l.key)
+        for grp in list(by_ip.values()) + list(by_gw.values()):
+            for k in grp[1:]:
+                parent[root(k)] = root(grp[0])
+        out = {}
+        for k in keys:
+            out.setdefault(root(k), []).append(k)
+        return [sorted(v) for v in out.values() if len(v) > 1]
 
     # ------------------------------------------------------------ per-network preferences
     def pref(self, key):
