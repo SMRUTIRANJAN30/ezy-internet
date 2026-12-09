@@ -477,7 +477,12 @@ class MainWindow(QMainWindow):
             task._dialog_open = True
             self._show()
             try:
-                FileChooser(self.downloads, task).exec()
+                dlg = FileChooser(self.downloads, task)
+                dlg.show()
+                dlg.raise_()
+                dlg.activateWindow()
+                QApplication.alert(self, 0)        # flash the taskbar button if Ezy is behind other windows
+                dlg.exec()
             finally:
                 task._dialog_open = False
 

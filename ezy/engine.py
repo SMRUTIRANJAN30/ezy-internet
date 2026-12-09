@@ -1357,8 +1357,22 @@ class TorrentTask(Task):
     def notices(self):
         out = []
         if self.status == METADATA:
-            out.append(("info", "Waiting for the file list from peers. Nothing can download until it arrives; "
-                                "this only needs one peer, so extra connections don't speed this step up."))
+            since = getattr(self, "_meta_since", None) or time.time()
+            self._meta_since = since
+            waited = time.time() - since
+            if waited > 180 and not self.peers:
+                out.append(("bad", f"No one is sharing this torrent right now: no peers found in {int(waited // 60)} "
+                                   "minutes. It may be dead (no seeders). It keeps trying, but if nothing changes, use "
+                                   "a different source for this file."))
+            else:
+                out.append(("info", "Getting the file list from peers. Nothing can download until it arrives; "
+                                    "this only needs one peer" + (f" ({self.peers} found)" if self.peers else "") +
+                                    ", so extra connections don't speed this step up."))
+        else:
+            self._meta_since = None
+        if self.status == CHOOSE:
+            out.append(("warn", "Waiting for you: choose which files to download. Click the list icon on this "
+                                "download (or right-click → Choose files…)."))
         if self.status == DOWNLOADING:
             if self.seeds == 0 and self.peers < 3:
                 out.append(("warn", "Very few people are sharing this torrent. Speed is limited by them, "

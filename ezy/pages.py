@@ -400,6 +400,25 @@ class DownloadsPage(QWidget):
         self.when_bar.hide()
         root.addWidget(self.when_bar)
 
+        # magnet links open in another app
+        self.mag = QFrame()
+        self.mag.setObjectName("Clip")
+        mgl = QHBoxLayout(self.mag)
+        mgl.setContentsMargins(12, 8, 8, 8)
+        mgl.addWidget(icon_label("magnet", T.ACCENT, 16))
+        self.mag_text = label("", wrap=True)
+        mgl.addWidget(self.mag_text, 1)
+        mb = btn("Use Ezy for magnet links", "magnet", "Primary", color=T.ON_ACCENT)
+        mb.clicked.connect(self._take_magnets)
+        mgl.addWidget(mb)
+        mn = btn("Not now", name="Ghost")
+        mn.clicked.connect(lambda: (self.mgr.settings.__setitem__("magnet_prompt_off", True),
+                                    self.mgr.save_settings(), self.mag.hide()))
+        mgl.addWidget(mn)
+        self.mag.hide()
+        root.addWidget(self.mag)
+        QTimer.singleShot(1500, self._check_magnets)
+
         # schedule banner
         self.sched = QFrame()
         self.sched.setObjectName("Clip")
@@ -658,6 +677,35 @@ class DownloadsPage(QWidget):
                 return
         if self.add(text):
             self.addr.clear()
+
+    def _check_magnets(self):
+        if self.mgr.settings.get("magnet_prompt_off"):
+            return
+        try:
+            ours, name = integration.magnet_owner()
+        except Exception:
+            return
+        if ours:
+            self.mag.hide()
+            return
+        self.mag_text.setText(
+            (f"Magnet links you click in the browser open in {name}, not in Ezy Internet. " if name else
+             "Magnet links you click in the browser don't open in Ezy Internet yet. ") +
+            "Make Ezy the magnet app, or copy a magnet link and paste it in the bar above.")
+        self.mag.show()
+
+    def _take_magnets(self):
+        try:
+            msg = integration.register_handlers()
+        except Exception as ex:
+            self.win.toast(f"Could not set it: {ex}", error=True)
+            return
+        QMessageBox.information(self, "Magnet links", msg)
+        self._check_magnets()
+        self.mag.setVisible(not integration.magnet_owner()[0] and not integration.magnet_locked_by_windows())
+        st = getattr(self.win.settings, "assoc", None)
+        if st is not None and integration.handlers_registered():
+            st.setText("Set ✓ (redo)")
 
     def set_slow(self, on):
         on = bool(on)

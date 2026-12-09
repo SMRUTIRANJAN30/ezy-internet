@@ -76,6 +76,10 @@ def _register_windows():
         ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
     except Exception:
         pass
+    if magnet_locked_by_windows():
+        open_default_apps()
+        return ("Almost done. Windows protects the choice of magnet-link app, so it must be confirmed by you: in the "
+                "Default apps window that just opened, search for “MAGNET” and choose Ezy Internet.")
     return ("Done. Magnet links now open in Ezy Internet. If .torrent files still open in another app, "
             "right-click one > Open with > Choose another app > Ezy Internet > Always.")
 
@@ -183,3 +187,61 @@ def restore_wifi_rule():
     """Undo: give the decision back to Windows' default."""
     ok = _elevated(f'reg delete "HKLM\\{WCM_KEY}" /v fMinimizeConnections /f & gpupdate /target:computer /force')
     return ok, ("Windows' default rule is back." if ok else "Not changed: administrator permission was not given.")
+
+
+# ---------------------------------------------------------------- which app opens magnet links now?
+KNOWN_APPS = {"btweb": "BitTorrent Web", "bittorrent": "BitTorrent", "utorrent": "µTorrent", "utweb": "µTorrent Web",
+              "qbittorrent": "qBittorrent", "transmission-qt": "Transmission", "deluge": "Deluge", "tixati": "Tixati",
+              "biglybt": "BiglyBT", "vuze": "Vuze", "idman": "Internet Download Manager", "fdm": "Free Download Manager"}
+
+
+def _reg_default(hive, path):
+    import winreg
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            return winreg.QueryValueEx(k, "")[0]
+    except OSError:
+        return ""
+
+
+def _user_choice():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations"
+                                                      r"\UrlAssociations\magnet\UserChoice") as k:
+            return winreg.QueryValueEx(k, "ProgId")[0]
+    except OSError:
+        return ""
+
+
+def magnet_owner():
+    """(is_ours, app name) for whatever opens magnet: links now. Name is '' when nothing is registered."""
+    if not IS_WIN:
+        try:
+            out = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/magnet"], capture_output=True,
+                                 text=True, timeout=5).stdout.strip()
+        except Exception:
+            out = ""
+        return out == "ezyinternet.desktop", out.replace(".desktop", "")
+    import winreg
+    pid = _user_choice()
+    cmd = (_reg_default(winreg.HKEY_CLASSES_ROOT, pid + r"\shell\open\command") if pid and pid.lower() != "magnet"
+           else _reg_default(winreg.HKEY_CLASSES_ROOT, r"magnet\shell\open\command"))
+    if not cmd:
+        return False, ""
+    if app_command() in cmd:
+        return True, "Ezy Internet"
+    import re
+    m = re.search(r'([^\\/"]+)\.exe', cmd, re.I)      # works with and without quotes around the path
+    exe = m.group(1) if m else cmd.split()[0]
+    return False, KNOWN_APPS.get(exe.lower(), exe)
+
+
+def magnet_locked_by_windows():
+    """Windows 10/11 keeps a protected 'UserChoice' for magnet links that apps cannot change themselves."""
+    return IS_WIN and bool(_user_choice()) and _user_choice().lower() not in ("magnet", "ezyinternet.magnet")
+
+
+def open_default_apps():
+    if IS_WIN:
+        os.startfile("ms-settings:defaultapps")
