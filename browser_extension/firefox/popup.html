@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 300px; margin: 0; padding: 16px; background: #151514; color: #EEEBE4;
+         font: 13px "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; }
+  h1 img { width: 22px; height: 22px; }
+  .muted { color: #A09C92; font-size: 12px; }
+  .status { margin: 10px 0 14px; padding: 8px 10px; border-radius: 8px; background: #1C1C1A; border: 1px solid #31312E; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #6E6B64; }
+  .on .dot { background: #86C08A; } .off .dot { background: #E2685C; }
+  label.row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; cursor: pointer; }
+  input[type=checkbox] { accent-color: #E8A23A; width: 16px; height: 16px; }
+  input[type=text], input[type=number] { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: 8px;
+         border: 1px solid #3D3D39; background: #232321; color: #EEEBE4; outline: none; }
+  input:focus { border-color: #E8A23A; }
+  input[type=number] { width: 70px; }
+  button { margin-top: 8px; width: 100%; padding: 8px; border-radius: 8px; border: 0; background: #E8A23A;
+           color: #1B1305; font-weight: 650; cursor: pointer; }
+  button:hover { background: #F3B656; }
+  #msg { min-height: 16px; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <h1><img src="icons/icon48.png" alt="">Ezy Internet</h1>
+  <div class="muted">Right-click any link → Download with Ezy Internet</div>
+  <div id="status" class="status"><span class="dot"></span><span id="stext">Checking…</span></div>
+  <label class="row">Catch all browser downloads <input id="catch" type="checkbox"></label>
+  <label class="row"><span>…only files bigger than (MB)</span> <input id="min" type="number" min="0" value="1"></label>
+  <input id="url" type="text" placeholder="Paste a link or magnet">
+  <button id="go">Send to Ezy Internet</button>
+  <div id="msg" class="muted"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

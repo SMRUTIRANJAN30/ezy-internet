@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Ezy Internet
+Comment=Download over all your connections at once
+Exec=ezyinternet %u
+Icon=ezyinternet
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+StartupWMClass=EzyInternet

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ezy Internet — use every internet connection at once</title>
+<meta name="description" content="Free, open-source download manager for Windows and Linux. Combines Wi-Fi, Ethernet and phone tethering for faster downloads and torrents.">
+<meta property="og:title" content="Ezy Internet — every connection, one download">
+<meta property="og:description" content="Combine Wi-Fi, Ethernet and phone tethering to download files and torrents faster. Free and open source.">
+<meta property="og:image" content="img/dark_tor_pieces.png">
+<meta name="theme-color" content="#141311">
+<link rel="icon" href="img/logo.png">
+<script>document.documentElement.classList.add("js")</script>
+<style>
+:root{
+  --bg:#121110; --bg2:#181715; --card:#1d1c19; --card2:#24221e; --line:#2f2c27; --line2:#3b3730;
+  --text:#efe9df; --muted:#a59d90; --faint:#746d62;
+  --amber:#e8a33d; --amber2:#f2bb63; --amberdim:rgba(232,163,61,.14);
+  --green:#5fb89a; --sand:#c9b48a; --rust:#d0714a; --bad:#d96a5a;
+  --r:16px; --max:1180px;
+  --font: "Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Noto Sans",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;display:block}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 24px}
+::selection{background:var(--amber);color:#1a1408}
+
+/* ---------- nav */
+nav{position:fixed;inset:0 0 auto 0;z-index:50;transition:background .3s,border-color .3s,backdrop-filter .3s;border-bottom:1px solid transparent}
+nav.solid{background:rgba(18,17,16,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-color:var(--line)}
+nav .wrap{display:flex;align-items:center;height:68px;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+.brand img{width:30px;height:30px;border-radius:8px}
+.links{display:flex;gap:26px;margin-left:auto;font-size:15px;color:var(--muted)}
+.links a{transition:color .2s}
+.links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:12px 20px;border-radius:12px;font-weight:600;font-size:15px;border:1px solid var(--line2);background:var(--card);transition:transform .2s,background .2s,border-color .2s,box-shadow .2s;cursor:pointer;white-space:nowrap}
+.btn:hover{transform:translateY(-2px);border-color:var(--faint)}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:#1c1406}
+.btn.primary:hover{background:var(--amber2);box-shadow:0 10px 30px -8px rgba(232,163,61,.55)}
+.btn.small{padding:8px 14px;font-size:14px}
+.btn svg{width:18px;height:18px}
+@media(max-width:860px){.links{display:none}nav .btn.small{margin-left:auto}}
+
+/* ---------- hero */
+.hero{position:relative;padding:150px 0 90px;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-20% -10% auto auto;width:780px;height:780px;background:radial-gradient(closest-side,rgba(232,163,61,.16),transparent 70%);pointer-events:none;animation:glow 9s ease-in-out infinite alternate}
+@keyframes glow{to{transform:translate(-120px,60px) scale(1.15)}}
+.hero .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center}
+@media(max-width:980px){.hero .wrap{grid-template-columns:1fr}.hero{padding-top:120px}}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 13px;border-radius:99px;background:var(--amberdim);color:var(--amber2);font-size:13.5px;font-weight:600;border:1px solid rgba(232,163,61,.25)}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 0 rgba(232,163,61,.6);animation:ping 2s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 9px rgba(232,163,61,0)}100%{box-shadow:0 0 0 0 rgba(232,163,61,0)}}
+h1{font-size:clamp(40px,6vw,68px);line-height:1.04;letter-spacing:-.025em;margin:20px 0 20px;font-weight:750}
+h1 .grad{background:linear-gradient(100deg,var(--amber2),var(--amber) 45%,var(--rust));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:19.5px;color:var(--muted);max-width:560px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin:34px 0 18px}
+.note{font-size:13.5px;color:var(--faint)}
+
+/* flow visual */
+.flow{position:relative;background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:22px;padding:26px 26px 20px;box-shadow:0 40px 80px -40px rgba(0,0,0,.8)}
+.flow svg{width:100%;height:auto;display:block}
+.flow .lbl{font-size:12px;letter-spacing:.08em;color:var(--faint);text-transform:uppercase}
+.flow .total{display:flex;align-items:baseline;justify-content:space-between;margin-top:6px}
+.flow .total b{font-size:38px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.flow .total span{color:var(--faint);font-size:12.5px}
+.dash{stroke-dasharray:4 12;animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-16}}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:13.5px;color:var(--muted)}
+.legend em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--text);font-weight:600;margin-left:4px}
+.sw{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:1px}
+
+/* ---------- strip */
+.strip{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg2)}
+.strip .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;padding:26px 24px}
+.strip div{display:flex;gap:12px;align-items:center;color:var(--muted);font-size:15px}
+.strip b{color:var(--text);display:block;font-size:16px}
+.strip svg{flex:none;width:26px;height:26px;color:var(--amber)}
+@media(max-width:860px){.strip .wrap{grid-template-columns:1fr 1fr}}
+
+/* ---------- sections */
+section{padding:110px 0}
+.eyebrow{color:var(--amber);font-weight:650;font-size:14px;letter-spacing:.09em;text-transform:uppercase}
+h2{font-size:clamp(30px,4vw,46px);line-height:1.1;letter-spacing:-.02em;margin:12px 0 16px;font-weight:720}
+.sub{color:var(--muted);max-width:640px;font-size:18px}
+.center{text-align:center}.center .sub{margin:0 auto}
+
+/* how it works */
+.how{display:grid;grid-template-columns:1fr 1.15fr;gap:60px;align-items:center;margin-top:56px}
+@media(max-width:980px){.how{grid-template-columns:1fr}}
+.steps{display:flex;flex-direction:column;gap:14px}
+.step{display:flex;gap:16px;padding:18px 20px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);transition:border-color .3s,background .3s}
+.step.on{border-color:rgba(232,163,61,.45);background:linear-gradient(90deg,var(--amberdim),var(--card) 70%)}
+.step .n{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--card2);color:var(--amber);font-weight:700}
+.step h3{font-size:17.5px;margin-bottom:3px}
+.step p{color:var(--muted);font-size:15.5px}
+.pieces{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px}
+.pieces .top{display:flex;justify-content:space-between;font-size:13.5px;color:var(--muted);margin-bottom:14px}
+.pieces .top b{color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(24,1fr);gap:4px}
+.grid i{aspect-ratio:1;border-radius:3px;background:#2a2824;transition:background .35s}
+.grid i.done{background:#8a8578}
+.grid i.busy{animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.45}}
+.ptable{margin-top:16px;font-size:13px;color:var(--muted);width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ptable td,.ptable th{padding:5px 6px;text-align:left;font-weight:400}
+.ptable th{color:var(--faint);font-size:12px}
+.ptable tr{animation:rowin .4s ease}
+@keyframes rowin{from{opacity:0;transform:translateY(-4px)}}
+
+/* features */
+.feats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:56px}
+@media(max-width:980px){.feats{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){.feats{grid-template-columns:1fr}}
+.feat{position:relative;padding:26px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);overflow:hidden;transition:transform .3s,border-color .3s}
+.feat:hover{transform:translateY(-4px);border-color:var(--line2)}
+.feat:after{content:"";position:absolute;inset:0;background:radial-gradient(400px circle at var(--mx,50%) var(--my,0%),rgba(232,163,61,.10),transparent 45%);opacity:0;transition:opacity .3s;pointer-events:none}
+.feat:hover:after{opacity:1}
+.feat .ic{width:44px;height:44px;border-radius:12px;background:var(--amberdim);display:grid;place-items:center;color:var(--amber);margin-bottom:16px}
+.feat .ic svg{width:22px;height:22px}
+.feat h3{font-size:18px;margin-bottom:6px}
+.feat p{color:var(--muted);font-size:15.5px}
+
+/* screens */
+.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:44px 0 26px}
+.tab{padding:9px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--muted);font:inherit;font-size:14.5px;cursor:pointer;transition:all .2s}
+.tab:hover{color:var(--text)}
+.tab.on{background:var(--amber);border-color:var(--amber);color:#1c1406;font-weight:600}
+.window{max-width:1060px;margin:0 auto;border-radius:16px;border:1px solid var(--line2);background:var(--card);overflow:hidden;box-shadow:0 60px 120px -50px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.02)}
+.window .bar{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.window .bar i{width:11px;height:11px;border-radius:50%;background:var(--line2)}
+.window .bar span{margin-left:10px;font-size:12.5px;color:var(--faint)}
+.shot{position:relative;aspect-ratio:1550/1025;background:var(--bg)}
+.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;opacity:0;transform:scale(1.015);transition:opacity .55s,transform .8s}
+.shot img.on{opacity:1;transform:none}
+.cap{text-align:center;color:var(--muted);margin-top:18px;font-size:15.5px;min-height:26px}
+
+/* honest */
+.honest{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:50px}
+@media(max-width:820px){.honest{grid-template-columns:1fr}}
+.box{padding:28px;border-radius:var(--r);border:1px solid var(--line);background:var(--card)}
+.box h3{font-size:18px;margin-bottom:14px;display:flex;gap:10px;align-items:center}
+.box ul{list-style:none;display:flex;flex-direction:column;gap:10px}
+.box li{display:flex;gap:10px;color:var(--muted);font-size:15.5px}
+.box li:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;margin-top:10px;background:var(--green)}
+.box.no li:before{background:var(--faint)}
+
+/* download */
+.dl{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:18px;margin-top:50px}
+@media(max-width:900px){.dl{grid-template-columns:1fr}}
+.dlc{padding:30px;border-radius:20px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;gap:12px}
+.dlc.main{background:linear-gradient(160deg,rgba(232,163,61,.13),var(--card) 60%);border-color:rgba(232,163,61,.4)}
+.dlc h3{font-size:21px}
+.dlc p{color:var(--muted);font-size:15px;flex:1}
+.dlc code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--bg);border:1px solid var(--line);padding:10px 12px;border-radius:10px;display:block;color:var(--sand);white-space:pre-wrap;word-break:break-all}
+
+/* faq */
+.faq{max-width:820px;margin:50px auto 0;display:flex;flex-direction:column;gap:10px}
+details{border:1px solid var(--line);border-radius:14px;background:var(--card);transition:border-color .2s}
+details[open]{border-color:var(--line2)}
+summary{cursor:pointer;list-style:none;padding:18px 22px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--amber);font-size:22px;font-weight:400;transition:transform .25s}
+details[open] summary:after{transform:rotate(45deg)}
+details p{padding:0 22px 20px;color:var(--muted);font-size:15.5px}
+
+footer{border-top:1px solid var(--line);padding:40px 0;color:var(--faint);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+footer a:hover{color:var(--text)}
+
+/* small screens */
+.hero .wrap>*,.how>*,.feats>*,.dl>*,.honest>*,.strip .wrap>*{min-width:0}
+@media(max-width:620px){
+  body{font-size:16px}.wrap{padding:0 18px}section{padding:80px 0}
+  .hero{padding:104px 0 60px}.lead{font-size:17.5px}
+  .strip .wrap{grid-template-columns:1fr}
+  .flow{padding:20px 16px}.flow .total b{font-size:30px}.flow .total span{display:none}
+  .grid{grid-template-columns:repeat(16,1fr)}
+  .cta .btn{flex:1 1 100%;justify-content:center}
+  .tab{padding:8px 12px;font-size:13.5px}
+}
+/* reveal */
+.js .rv{opacity:0;transform:translateY(26px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.js .rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.js .rv{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<nav id="nav"><div class="wrap">
+  <a class="brand" href="#top"><img src="img/logo.png" alt="">Ezy Internet</a>
+  <div class="links"><a href="#how">How it works</a><a href="#features">Features</a><a href="#screens">Screens</a><a href="#download">Download</a><a href="#faq">FAQ</a></div>
+  <a class="btn small" href="https://github.com/SMRUTIRANJAN30/ezy-internet" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+    GitHub</a>
+</div></nav>
+
+<header class="hero" id="top"><div class="wrap">
+  <div>
+    <span class="pill rv"><i></i>Version 1.2.0 · free and open source</span>
+    <h1 class="rv">Every connection.<br><span class="grad">One fast download.</span></h1>
+    <p class="lead rv">Ezy Internet downloads files and torrents over your Wi-Fi, Ethernet and phone tethering at the same time — and shows you exactly which connection fetches which piece.</p>
+    <div class="cta rv">
+      <a class="btn primary" href="https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest/download/EzyInternet-Setup-x64.exe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
+        Download for Windows</a>
+      <a class="btn" href="#how">See how it works</a>
+    </div>
+    <p class="note rv">Windows 10 / 11 · Linux from source · No VPN, no server, no account</p>
+  </div>
+
+  <div class="flow rv" aria-label="Animated illustration of three connections combining into one download">
+    <div class="lbl">Combined speed · example</div>
+    <div class="total"><b id="tot">0.0 MB/s</b><span>illustration, not a benchmark</span></div>
+    <svg viewBox="0 0 520 250" fill="none">
+      <defs>
+        <linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="#e8a33d" stop-opacity=".0"/><stop offset=".5" stop-color="#e8a33d" stop-opacity=".25"/><stop offset="1" stop-color="#e8a33d" stop-opacity="0"/></linearGradient>
+      </defs>
+      <g font-size="13" font-family="Segoe UI,system-ui,sans-serif" fill="#a59d90">
+        <text x="0" y="44">Wi-Fi</text><text x="0" y="129">Ethernet</text><text x="0" y="214">Phone USB</text>
+      </g>
+      <path d="M78 40 C 220 40, 250 125, 370 125" stroke="#2f2c27" stroke-width="6" stroke-linecap="round"/>
+      <path d="M78 125 L 370 125" stroke="#2f2c27" stroke-width="6" stroke-linecap="round"/>
+      <path d="M78 210 C 220 210, 250 125, 370 125" stroke="#2f2c27" stroke-width="6" stroke-linecap="round"/>
+      <path class="dash" d="M78 40 C 220 40, 250 125, 370 125" stroke="#5fb89a" stroke-width="3" stroke-linecap="round" style="animation-duration:.55s"/>
+      <path class="dash" d="M78 125 L 370 125" stroke="#e8a33d" stroke-width="3" stroke-linecap="round" style="animation-duration:.8s"/>
+      <path class="dash" d="M78 210 C 220 210, 250 125, 370 125" stroke="#c9b48a" stroke-width="3" stroke-linecap="round" style="animation-duration:1.2s"/>
+      <circle cx="430" cy="125" r="56" fill="url(#fade)"><animate attributeName="r" values="46;60;46" dur="2.4s" repeatCount="indefinite"/></circle>
+      <circle cx="430" cy="125" r="40" fill="#1d1c19" stroke="#e8a33d" stroke-width="2"/>
+      <path d="M430 104v34m0 0-12-12m12 12 12-12M414 148h32" stroke="#e8a33d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="legend">
+      <span><i class="sw" style="background:#5fb89a"></i>Wi-Fi<em id="s0">0.0</em></span>
+      <span><i class="sw" style="background:#e8a33d"></i>Ethernet<em id="s1">0.0</em></span>
+      <span><i class="sw" style="background:#c9b48a"></i>Phone<em id="s2">0.0</em></span>
+    </div>
+  </div>
+</div></header>
+
+<div class="strip"><div class="wrap">
+  <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4 4L19 7"/></svg><span><b>Free forever</b>Open source</span></div>
+  <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg><span><b>Windows + Linux</b>Native app</span></div>
+  <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg><span><b>Private</b>No account, no server</span></div>
+  <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l3-7 3 14 3-7h3"/></svg><span><b>Honest numbers</b>Only measured speed</span></div>
+</div></div>
+
+<section id="how"><div class="wrap">
+  <div class="center rv">
+    <div class="eyebrow">How it works</div>
+    <h2>A file in pieces, every connection helping</h2>
+    <p class="sub">Each piece is fetched over one connection. Faster connections take more pieces, and you can watch it happen live.</p>
+  </div>
+  <div class="how">
+    <div class="steps rv">
+      <div class="step" data-s="0"><div class="n">1</div><div><h3>Connect more than one internet</h3><p>Home Wi-Fi plus your phone by USB, or Ethernet plus a hotspot. Ezy finds each one by itself.</p></div></div>
+      <div class="step" data-s="1"><div class="n">2</div><div><h3>Paste a link or magnet</h3><p>Web links, FTP, magnet links and .torrent files. Paste one, or a whole list.</p></div></div>
+      <div class="step" data-s="2"><div class="n">3</div><div><h3>Pieces download in parallel</h3><p>Every connection pulls its own pieces. Near the end, slow pieces are split so nobody waits.</p></div></div>
+      <div class="step" data-s="3"><div class="n">4</div><div><h3>Checked and sorted</h3><p>SHA-256 check, a folder by file type, and sleep or shut down when everything is done.</p></div></div>
+    </div>
+    <div class="pieces rv">
+      <div class="top"><span>Total <b id="pt">288</b> pieces · <b id="pd">0</b> done · <b id="pl">288</b> left</span><span id="pn">0 downloading now</span></div>
+      <div class="grid" id="grid"></div>
+      <table class="ptable"><thead><tr><th></th><th>Piece</th><th>Via</th><th>From</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </div>
+</div></section>
+
+<section id="features" style="background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+  <div class="center rv">
+    <div class="eyebrow">Features</div>
+    <h2>Everything a serious downloader needs</h2>
+    <p class="sub">Built for people who download big files on more than one connection — and want to know what is really happening.</p>
+  </div>
+  <div class="feats">
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h7M3 12h11M3 18h7M14 6l7 6-7 6"/></svg></div><h3>All connections together</h3><p>Wi-Fi, Ethernet, USB tethering, hotspots and mobile broadband. Connections that join mid-download start helping at once.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div><h3>See every piece</h3><p>Total pieces, done and left, and a live table of each piece: which peer, which app and which of your connections.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h4l3-7 3 14 3-7h3"/></svg></div><h3>Connection health</h3><p>Latency, jitter, packet loss, uptime and a score for each connection. Detects Wi-Fi login pages automatically.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Backup and failover</h3><p>Mark a connection “backup only”. It stays idle and takes over by itself if the others fail.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg></div><h3>Torrents, done right</h3><p>Choose files before it starts, watch videos while downloading, peers spread over every connection.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 12l2 2 4-4"/><path d="M5 4h14v16H5z"/></svg></div><h3>SHA-256 file check</h3><p>Every finished file can be hashed and compared with the publisher’s checksum. Torrents are checked piece by piece.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg></div><h3>Queue, priority, limits</h3><p>Reorder the queue, set high or low priority, limit speed per download, per connection, or with one-click slow mode.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/></svg></div><h3>Mobile data budgets</h3><p>Daily and monthly limits per connection, a download schedule, and a “Save mobile data” routing mode.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg></div><h3>Sleep when done</h3><p>Sleep, hibernate or shut down when all downloads finish — with a 60-second chance to cancel.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></div><h3>Insights with reasons</h3><p>Suggestions based on real measurements, each with its “why”. Events, history and a report you can export.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></div><h3>Browser and languages</h3><p>Chrome, Edge, Brave and Firefox extensions. English, हिन्दी and Español. Dark and light themes.</p></div>
+    <div class="feat rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg></div><h3>Command line and updates</h3><p><code style="color:var(--sand)">--cli status</code>, add, pause, report. Updates are verified with SHA-256 before they install.</p></div>
+  </div>
+</div></section>
+
+<section id="screens"><div class="wrap">
+  <div class="center rv">
+    <div class="eyebrow">Screens</div>
+    <h2>Calm design. Real information.</h2>
+    <p class="sub">Graphite and amber, smooth animation, and every number on screen is measured.</p>
+  </div>
+  <div class="tabs rv" id="tabs"></div>
+  <div class="window rv"><div class="bar"><i></i><i></i><i></i><span>Ezy Internet</span></div><div class="shot" id="shot"></div></div>
+  <p class="cap" id="cap"></p>
+</div></section>
+
+<section style="background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+  <div class="center rv">
+    <div class="eyebrow">Straight talk</div>
+    <h2>What it can and can’t do</h2>
+    <p class="sub">No fake speeds and no magic. Here is exactly where combining helps.</p>
+  </div>
+  <div class="honest">
+    <div class="box rv"><h3>Faster with Ezy</h3><ul>
+      <li>Big downloads from servers that allow split downloads (most do)</li>
+      <li>Torrents and magnet links</li>
+      <li>Two connections from different sources, e.g. Wi-Fi + phone USB tethering</li>
+      <li>Keeping calls smooth with slow mode while you download</li>
+    </ul></div>
+    <div class="box no rv"><h3>Not faster</h3><ul>
+      <li>Two connections to the same router — they share one internet line (Ezy tells you)</li>
+      <li>Single-stream traffic like a video call or a game (would need a relay server)</li>
+      <li>Downloads started in other apps — combining works for downloads in Ezy</li>
+      <li>Servers that send a file as one stream only</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <div class="center rv">
+    <div class="eyebrow">Download</div>
+    <h2>Get Ezy Internet</h2>
+    <p class="sub">Free, no account, no ads in the app.</p>
+  </div>
+  <div class="dl">
+    <div class="dlc main rv">
+      <h3>Windows 10 / 11</h3>
+      <p>Installer, 64-bit, about 40 MB. Windows may show a SmartScreen notice because the app is not code-signed yet: click “More info” → “Run anyway”.</p>
+      <a class="btn primary" href="https://github.com/SMRUTIRANJAN30/ezy-internet/releases/latest/download/EzyInternet-Setup-x64.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download installer</a>
+      <a class="note" href="https://github.com/SMRUTIRANJAN30/ezy-internet/releases" style="text-decoration:underline">All releases and SHA-256 checksums</a>
+    </div>
+    <div class="dlc rv">
+      <h3>Linux</h3>
+      <p>Run from source today. .deb and AppImage build scripts are included.</p>
+      <code>git clone https://github.com/SMRUTIRANJAN30/ezy-internet
+cd ezy-internet && ./run_linux.sh</code>
+    </div>
+    <div class="dlc rv">
+      <h3>Source code</h3>
+      <p>Python + Qt. Read it, build it, improve it. Issues and pull requests are welcome.</p>
+      <a class="btn" href="https://github.com/SMRUTIRANJAN30/ezy-internet" target="_blank" rel="noopener">View on GitHub</a>
+    </div>
+  </div>
+</div></section>
+
+<section id="faq" style="padding-top:20px"><div class="wrap">
+  <div class="center rv"><div class="eyebrow">FAQ</div><h2>Questions</h2></div>
+  <div class="faq">
+    <details class="rv"><summary>Does it change my network settings?</summary><p>No. Ezy never changes routes or adapter settings on Windows. It simply opens each download stream through a chosen adapter. On Linux an optional routing script is included, and you decide whether to run it.</p></details>
+    <details class="rv"><summary>Why is my speed not doubled?</summary><p>Your connections must reach the internet through different lines. Wi-Fi and Ethernet on the same router share one line. Ezy detects this (same public IP) and tells you. The server must also allow split downloads.</p></details>
+    <details class="rv"><summary>Is it safe?</summary><p>The local link server listens only on your computer, accepts links only from the browser extension, and the command line needs a secret token. Updates are installed only if their SHA-256 matches. Reports never contain passwords or cookies.</p></details>
+    <details class="rv"><summary>Does it use my mobile data?</summary><p>If you let it. Set a daily or monthly limit per connection, mark the phone as “backup only”, or choose the “Save mobile data” mode.</p></details>
+    <details class="rv"><summary>Is it really free?</summary><p>Yes. No account, no subscription, and the source code is public on GitHub.</p></details>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>© 2026 Ezy Internet · MIT License</span>
+  <span><a href="https://github.com/SMRUTIRANJAN30/ezy-internet">GitHub</a> · <a href="https://github.com/SMRUTIRANJAN30/ezy-internet/issues">Report a problem</a> · <a href="https://github.com/SMRUTIRANJAN30/ezy-internet/blob/main/docs/project/FEATURE_MATRIX.md">Feature status</a></span>
+</div></footer>
+
+<script>
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// nav background on scroll
+const nav = document.getElementById('nav');
+const onScroll = () => nav.classList.toggle('solid', scrollY > 20);
+addEventListener('scroll', onScroll, {passive:true}); onScroll();
+
+// reveal on scroll (staggered)
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+}), {threshold:.12});
+document.querySelectorAll('.rv').forEach((el, i) => {
+  const sib = [...el.parentElement.children].filter(c => c.classList.contains('rv'));
+  el.style.transitionDelay = (sib.indexOf(el) % 6) * 70 + 'ms';
+  io.observe(el);
+});
+
+// glow follows the mouse on feature cards
+document.querySelectorAll('.feat').forEach(c => c.addEventListener('pointermove', e => {
+  const r = c.getBoundingClientRect();
+  c.style.setProperty('--mx', (e.clientX - r.left) + 'px'); c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+}));
+
+// hero: example speeds that drift smoothly (clearly labelled as an illustration)
+const base = [3.4, 2.1, 1.3], cur = [0, 0, 0];
+function speeds() {
+  for (let i = 0; i < 3; i++) {
+    const target = base[i] * (0.82 + Math.random() * 0.3);
+    cur[i] += (target - cur[i]) * 0.35;
+    document.getElementById('s' + i).textContent = cur[i].toFixed(1);
+  }
+  document.getElementById('tot').textContent = (cur[0] + cur[1] + cur[2]).toFixed(1) + ' MB/s';
+}
+speeds(); setInterval(speeds, reduce ? 4000 : 700);
+
+// how it works: live piece map simulation
+const N = 288, COLORS = ['#5fb89a', '#e8a33d', '#c9b48a'], NAMES = ['Wi-Fi', 'Ethernet', 'Phone'];
+const PEERS = ['seed 81.24.x.x', 'qBittorrent', 'Transmission', 'server', 'libtorrent', 'seed 5.49.x.x'];
+const SPEED = [3, 2, 1.2];
+const grid = document.getElementById('grid'), rows = document.getElementById('rows');
+const cells = [...Array(N)].map(() => { const i = document.createElement('i'); grid.appendChild(i); return i; });
+let state, busy, next;
+function reset() { state = Array(N).fill(0); busy = {}; next = 0; cells.forEach(c => { c.className = ''; c.style.background = ''; }); }
+reset();
+function pieceTick() {
+  for (const [p, b] of Object.entries(busy)) {
+    b.left -= SPEED[b.link] * (0.6 + Math.random() * 0.8);
+    if (b.left <= 0) { state[p] = 2; cells[p].className = 'done'; cells[p].style.background = ''; delete busy[p]; }
+  }
+  for (let l = 0; l < 3; l++) {
+    const mine = Object.values(busy).filter(b => b.link === l).length;
+    for (let k = mine; k < [4, 3, 2][l] && next < N; k++) {
+      const p = next++;
+      busy[p] = {link: l, left: 6 + Math.random() * 6, peer: PEERS[(p * 7 + l) % PEERS.length]};
+      state[p] = 1; cells[p].className = 'busy'; cells[p].style.background = COLORS[l];
+    }
+  }
+  const done = state.filter(s => s === 2).length, inflight = Object.keys(busy).length;
+  document.getElementById('pd').textContent = done;
+  document.getElementById('pl').textContent = N - done;
+  document.getElementById('pn').textContent = inflight + ' downloading now';
+  rows.innerHTML = Object.entries(busy).slice(0, 5).map(([p, b]) =>
+    `<tr><td><i class="sw" style="background:${COLORS[b.link]}"></i></td><td>#${+p + 1}</td><td>${NAMES[b.link]}</td><td>${b.peer}</td></tr>`).join('');
+  if (done === N) setTimeout(reset, 1500);
+}
+setInterval(pieceTick, reduce ? 1200 : 160);
+
+// step highlight cycles
+const steps = document.querySelectorAll('.step'); let si = 0;
+function stepTick() { steps.forEach((s, i) => s.classList.toggle('on', i === si)); si = (si + 1) % steps.length; }
+stepTick(); setInterval(stepTick, 2600);
+
+// screenshots gallery
+const SHOTS = [
+  ['Pieces live', 'dark_tor_pieces.png', 'Total pieces, done, left — the colour shows which connection is downloading each piece.'],
+  ['Insights', 'dark_insights.png', 'Health of every connection, why it is used, suggestions with reasons, events and history.'],
+  ['Choose files', 'dark_chooser.png', 'Pick torrent files before the download starts, or watch the video while it downloads.'],
+  ['Light theme', 'light_detail_torrent.png', 'Light theme with the SHA-256 file check and per-connection share.'],
+  ['First-run guide', 'dark_tour1.png', 'A short guide shows new users around the first time they open the app.'],
+];
+const tabs = document.getElementById('tabs'), shot = document.getElementById('shot'), cap = document.getElementById('cap');
+const imgs = SHOTS.map(([t, f], i) => {
+  const im = new Image(); im.src = 'img/' + f; im.alt = t; im.loading = i ? 'lazy' : 'eager'; shot.appendChild(im);
+  const b = document.createElement('button'); b.className = 'tab'; b.textContent = t; b.onclick = () => show(i, true); tabs.appendChild(b);
+  return im;
+});
+let cur_i = 0, auto = true;
+function show(i, user) {
+  if (user) auto = false;
+  cur_i = i;
+  imgs.forEach((im, k) => im.classList.toggle('on', k === i));
+  [...tabs.children].forEach((b, k) => b.classList.toggle('on', k === i));
+  cap.textContent = SHOTS[i][2];
+}
+show(0);
+setInterval(() => { if (auto && !reduce) show((cur_i + 1) % SHOTS.length); }, 5000);
+</script>
+</body>
+</html>

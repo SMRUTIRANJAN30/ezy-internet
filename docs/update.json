@@ -1,0 +1,8 @@
+{
+  "version": "1.2.0",
+  "notes": "Pieces downloading now, torrent file chooser, watch while downloading, SHA-256 check, connection health, Insights, light theme, Hindi and Spanish.",
+  "windows": {
+    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.0/EzyInternet-Setup-1.2.0.exe",
+    "sha256": "d6e6c7efb166ab4e0d7b663ea32495f838fe726f7c49b33da78e71830550ac28"
+  }
+}

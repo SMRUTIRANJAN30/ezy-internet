@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+installer/Output/
+*.spec
+*.ezpart
+update.json
+!docs/update.json
+.vscode/
+.idea/
