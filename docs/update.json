@@ -1,8 +1,8 @@
 {
-  "version": "1.2.1",
-  "notes": "Fixes downloads crawling at KB/s at the end when one connection is slow (e.g. Wi-Fi + weak phone tethering). Adds 'Keep Wi-Fi on' when Windows switches Wi-Fi off, calmer connection health states and an idle note.",
+  "version": "1.2.2",
+  "notes": "Magnet links you click can open in Ezy (one-click switch), clearer torrent waiting messages, file chooser always in front. Includes the 1.2.1 speed fix.",
   "windows": {
-    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.1/EzyInternet-Setup-1.2.1.exe",
-    "sha256": "fe9991f699e9921267ee3e69f9f05e39245ee9f3321e39824ea5219b3c8a79dd"
+    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.2/EzyInternet-Setup-1.2.2.exe",
+    "sha256": "fc7b923d5682d728317f8d3b1228b8ee93913ec53ec03a8c4dfd006609f4ef1a"
   }
 }
