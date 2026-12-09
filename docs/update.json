@@ -1,8 +1,8 @@
 {
-  "version": "1.2.2",
-  "notes": "Magnet links you click can open in Ezy (one-click switch), clearer torrent waiting messages, file chooser always in front. Includes the 1.2.1 speed fix.",
+  "version": "1.2.3",
+  "notes": "Torrent folder tree, live piece strip per connection, real file names, small files on one fast link, Keep Wi-Fi on popup, name and version in the app.",
   "windows": {
-    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.2/EzyInternet-Setup-1.2.2.exe",
-    "sha256": "fc7b923d5682d728317f8d3b1228b8ee93913ec53ec03a8c4dfd006609f4ef1a"
+    "url": "https://github.com/SMRUTIRANJAN30/ezy-internet/releases/download/v1.2.3/EzyInternet-Setup-1.2.3.exe",
+    "sha256": "c55ccafa2691f0fb0fadcc09562e27a7151a2e5f89c356f745c270bcf1ea65ce"
   }
 }
