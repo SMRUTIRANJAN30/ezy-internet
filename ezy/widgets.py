@@ -564,3 +564,39 @@ class PieceMap(QWidget):
                 c = empty
             p.setBrush(c)
             p.drawRoundedRect(QRectF(x, y, self.CELL, self.CELL), 2, 2)
+
+
+class PieceStrip(QWidget):
+    """One thin row of the file's pieces for a download row: dark = missing, light = done,
+    coloured = being downloaded right now by the connection of that colour."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cells, self.colors = [], {}
+        self.setFixedHeight(8)
+        self.setToolTip("Pieces of the file. Coloured = downloading now, in the colour of the connection.")
+
+    def set_cells(self, cells, colors):
+        self.cells, self.colors = cells, colors
+        self.update()
+
+    def paintEvent(self, _):
+        if not self.cells:
+            return
+        p = QPainter(self)
+        p.setPen(Qt.NoPen)
+        n, w, h = len(self.cells), self.width(), self.height()
+        empty, done = QColor(T.SURFACE3), QColor(T.PIECE_DONE)
+        for i, (frac, who) in enumerate(self.cells):
+            x0, x1 = int(i * w / n), int((i + 1) * w / n)
+            if who:
+                c = QColor(self.colors.get(who, T.ACCENT))
+            elif frac >= 0.999:
+                c = done
+            else:
+                c = empty
+                if frac > 0:                                  # partly done: mix
+                    c = QColor(int(empty.red() + (done.red() - empty.red()) * frac),
+                               int(empty.green() + (done.green() - empty.green()) * frac),
+                               int(empty.blue() + (done.blue() - empty.blue()) * frac))
+            p.fillRect(x0, 0, max(1, x1 - x0 - (1 if n < w / 3 else 0)), h, c)

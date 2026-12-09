@@ -5,7 +5,7 @@
 ; Installs per user (no admin rights needed).
 
 #define AppName "Ezy Internet"
-#define AppVersion "1.2.2"
+#define AppVersion "1.2.3"
 #define AppExe "EzyInternet.exe"
 
 [Setup]
@@ -13,6 +13,13 @@ AppId={{6F1C7E2A-9D3B-4E52-A8B1-3C5D7E9F0A12}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Ezy Internet
+AppVerName={#AppName} {#AppVersion}
+UninstallDisplayName={#AppName} {#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoDescription={#AppName} {#AppVersion} Setup
+VersionInfoCompany=Ezy Internet
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

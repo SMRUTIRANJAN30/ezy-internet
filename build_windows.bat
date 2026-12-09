@@ -4,7 +4,8 @@ REM and, if Inno Setup 6 is installed, the installer installer\Output\EzyInterne
 cd /d "%~dp0"
 python -m pip install -q -r requirements.txt pyinstaller
 python make_icon.py
-python -m PyInstaller --noconfirm --windowed --name EzyInternet --icon assets\ezy.ico ^
+python tools\make_version_info.py
+python -m PyInstaller --noconfirm --windowed --name EzyInternet --icon assets\ezy.ico --version-file build\version_info.txt ^
   --collect-all libtorrent --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets ^
   --exclude-module PySide6.QtPdf --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick main.py
 xcopy /E /I /Y /Q browser_extension dist\EzyInternet\browser_extension >nul

@@ -267,3 +267,39 @@ def test_endgame_leaves_nearly_done_piece_alone():
     t._active_link = {1: "fast"}
     t._wstat = {1: [4_000_000, time.time() - 2]}
     assert t._take(2, "fast") is None and not t._stealable()
+
+
+def test_torrent_file_tree_folders_and_priorities():
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import Qt
+    app = QApplication.instance() or QApplication([])
+    from ezy.pages import TorrentFileTree, is_pad_file
+    assert is_pad_file("Course/.pad/28672") and is_pad_file("x/_____padding_file_0") and not is_pad_file("a/b.mp4")
+    t = TorrentFileTree()
+    files = [("C/a/x.mp4", 100, 0, 7), ("C/.pad/1", 5, 0, 0), ("C/a/y.srt", 10, 0, 4), ("C/b/sub/z.mp4", 100, 0, 0)]
+    t.set_files(files)
+    assert t.real_count() == 3                                  # padding file hidden
+    names = {it.text(0): it for it in t._folders}
+    assert set(names) == {"C", "a", "b", "sub"}                 # nested folders shown
+    assert names["C"].checkState(0) == Qt.PartiallyChecked
+    assert names["b"].checkState(0) == Qt.Unchecked
+    names["b"].setCheckState(0, Qt.Checked)                     # ticking a folder ticks everything inside
+    assert t.prios() == [7, 0, 4, 4]                            # keeps High, pad untouched, new file Normal
+    names["a"].setCheckState(0, Qt.Unchecked)
+    assert t.prios() == [0, 0, 0, 4]
+
+
+def test_download_file_names():
+    from ezy.engine import name_from_response
+
+    class R:
+        def __init__(self, url, ctype, cd=""):
+            self.url, self.headers = url, {"Content-Type": ctype, "Content-Disposition": cd}
+    cases = [("https://smrutiranjan30.github.io/ezy-internet/", "text/html; charset=utf-8", "", "ezy-internet.html"),
+             ("https://example.com/", "text/html", "", "example.html"),
+             ("https://x.org/rfc/rfc9110.pdf", "application/pdf", "", "rfc9110.pdf"),
+             ("https://x.com/get?id=5", "application/zip", "", "get.zip"),
+             ("https://x.com/file", "application/octet-stream", "", "file"),
+             ("https://x.com/dl", "application/zip", 'attachment; filename="Report 2026.zip"', "Report 2026.zip")]
+    for url, ct, cd, want in cases:
+        assert name_from_response(R(url, ct, cd), url) == want, (url, want)

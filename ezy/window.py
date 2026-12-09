@@ -401,6 +401,7 @@ class MainWindow(QMainWindow):
             self._wifi_warned = True
             self.mgr.event("bad", "Windows switched Wi-Fi off because another connection has internet. "
                                   "Open Connections and press 'Keep Wi-Fi on' to use both.")
+            QTimer.singleShot(0, self._ask_wifi_fix)
         idx = self.stack.currentIndex()
         if idx == 0:
             self.downloads.update_view()
@@ -543,6 +544,31 @@ class MainWindow(QMainWindow):
             self.api.shutdown()
             self.api.server_close()
             self.api = None
+
+    def _ask_wifi_fix(self):
+        """Windows just turned Wi-Fi off: ask the user once (nothing changes without their OK)."""
+        if self.mgr.settings.get("wifi_prompt_off"):
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Windows switched your Wi-Fi off")
+        box.setText("Windows turned Wi-Fi off because another connection (phone USB tethering or Ethernet) has "
+                    "internet. Because of this, only one connection works and downloads are not combined.")
+        box.setInformativeText("Ezy can change this Windows rule so Wi-Fi stays on together with the other "
+                               "connection. Windows will ask for administrator permission. "
+                               "You can undo it any time in Settings.")
+        keep = box.addButton("Keep Wi-Fi on", QMessageBox.AcceptRole)
+        box.addButton("Not now", QMessageBox.RejectRole)
+        never = box.addButton("Don't ask again", QMessageBox.DestructiveRole)
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        box.exec()
+        if box.clickedButton() is keep:
+            self.run_wifi_fix()
+        elif box.clickedButton() is never:
+            self.mgr.settings["wifi_prompt_off"] = True
+            self.mgr.save_settings()
 
     def run_wifi_fix(self, done=None, undo=False):
         """Ask Windows (admin prompt) to keep Wi-Fi on next to other links, or restore its default."""

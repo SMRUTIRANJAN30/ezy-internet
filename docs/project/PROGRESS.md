@@ -1,5 +1,17 @@
 # Progress
 
+## 1.2.3 (2026-12-09)
+Torrent files as a folder tree everywhere: the download details now show folders and sub-files (before: a flat list
+of names) with tick boxes (a folder ticks everything inside), size, progress and priority (right-click: download
+first / normal / low / skip; open file, show in folder). The "Choose files" window uses the same tree with search and
+open/close all; small torrents open every folder. Torrent padding files (.pad) are hidden. Tested with a real local
+seed: unticked folder was not downloaded, all ticked files complete.
+Also in 1.2.3: a live piece strip on every download row (coloured by the connection fetching each part) and the
+PIECES map moved to the top of the details; web pages and typeless links get real names (ezy-internet.html instead of
+"download"); files under 1 MB use one fast connection instead of being split (a 38 KB page no longer waits on a slow
+phone link); a popup asks once to "Keep Wi-Fi on" when Windows switches Wi-Fi off; Slow mode shows a clear warning on
+active downloads; the .exe and the setup carry the app name and version (Task Manager, Properties, Apps list).
+
 ## 1.2.2 (2026-12-09)
 Magnet links: Ezy now detects when clicked magnet links open in another app (e.g. BitTorrent Web) and offers
 "Use Ezy for magnet links" (or "Not now"); when Windows locks the choice, it opens Default apps with instructions.

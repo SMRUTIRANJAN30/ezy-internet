@@ -150,9 +150,33 @@ def name_from_response(r, url):
     m = re.search(r"filename\*\s*=\s*[^']*''([^;]+)", cd) or re.search(r'filename\s*=\s*"?([^";]+)"?', cd)
     if m:
         return safe_name(unquote(m.group(1)))
-    path = urlparse(r.url or url).path
-    n = unquote(os.path.basename(path))
-    return safe_name(n) if n else "download"
+    u = urlparse(r.url or url)
+    n = unquote(os.path.basename(u.path.rstrip("/") if u.path.endswith("/") and u.path.strip("/") else u.path))
+    if not n:                                    # "https://site.com/" -> name it after the site
+        n = (u.hostname or "download").replace("www.", "", 1)
+        n = n.rsplit(".", 1)[0] if n.count(".") >= 1 else n
+    if u.path.endswith("/") or not os.path.splitext(n)[1]:
+        ext = ext_for_type(r.headers.get("Content-Type", ""))
+        if ext and not n.lower().endswith(ext):
+            n += ext
+    return safe_name(n)
+
+
+_TYPE_EXT = {"text/html": ".html", "application/xhtml+xml": ".html", "text/plain": ".txt", "application/pdf": ".pdf",
+             "application/json": ".json", "application/zip": ".zip", "image/jpeg": ".jpg", "image/png": ".png",
+             "image/webp": ".webp", "image/gif": ".gif", "video/mp4": ".mp4", "audio/mpeg": ".mp3",
+             "application/x-bittorrent": ".torrent", "text/csv": ".csv", "application/xml": ".xml", "text/xml": ".xml"}
+
+
+def ext_for_type(ctype):
+    """File extension for a Content-Type, or '' when unknown / generic binary."""
+    t = (ctype or "").split(";")[0].strip().lower()
+    if not t or t in ("application/octet-stream", "binary/octet-stream", "application/force-download"):
+        return ""
+    if t in _TYPE_EXT:
+        return _TYPE_EXT[t]
+    import mimetypes
+    return mimetypes.guess_extension(t) or ""
 
 
 class TokenBucket:
@@ -333,8 +357,9 @@ class Task:
         for l in limited:
             out.append(("warn", f"{l.name} is not used: {l.limited}. Change the limit on the Connections page."))
         if self.mgr.settings.get("slow_mode"):
-            out.append(("info", f"Slow mode is on: all downloads together are capped at "
-                                f"{self.mgr.settings.get('slow_kbs', 500)} KB/s."))
+            out.append(("warn" if self.status in ACTIVE_STATES else "info",
+                        f"Slow mode is ON: all downloads together are limited to "
+                        f"{self.mgr.settings.get('slow_kbs', 500)} KB/s. Switch off 'Slow mode' at the top for full speed."))
         for l in links:
             cap = self.mgr.pref(l.key).get("speed_kbs")
             if cap and self.kind == "http":
@@ -396,6 +421,7 @@ class Task:
 class HttpTask(Task):
     kind = "http"
     MIN_SPLIT = 128 * 1024       # never cut a piece into parts smaller than this
+    SMALL_FILE = 1024 * 1024     # below this, splitting costs more (extra connection setups) than it saves
     WORTH_SECS = 2.0             # only help with a piece that needs longer than this to finish
 
     def __init__(self, manager, url, save_dir, tid=None, headers=None):
@@ -653,7 +679,10 @@ class HttpTask(Task):
             if total and free is not None and free < need + 20 * 1024 * 1024:
                 raise RuntimeError(f"Not enough disk space: this file needs {need / 1e9:.2f} GB more, but only "
                                    f"{free / 1e9:.2f} GB is free. Free up space or change the download folder, then resume.")
-            if self.ranges:
+            if self.ranges and total and total < self.SMALL_FILE and self.pending is None:
+                self._log(f"Small file ({total / 1024:.0f} KB): one connection is quickest, no need to split it.")
+                self._run_single(part, links)
+            elif self.ranges:
                 self._log(f"Server allows split downloads: the file is cut into pieces and every connection fetches pieces at the same time.")
                 self._run_multi(part)
             else:
@@ -681,7 +710,8 @@ class HttpTask(Task):
 
     def _run_single(self, part, links):
         self.done, self.link_total = 0, {}
-        link = min(links, key=lambda l: l.latency or 9999)
+        # fastest link: measured per-stream speed if known, else the quickest to answer
+        link = max(links, key=lambda l: (self._lrate.get(l.key, 0), -(l.latency or 9999)))
         self.links_used = {link.key}
         self._log(f"Downloading over {link.name} only.")
         s = self._session(link)
@@ -1421,6 +1451,24 @@ class TorrentTask(Task):
             self.file_prios = prio
             self._log(("Selected " if on else "Skipped ") + os.path.basename(self.files()[idx][0]))
             self.mgr.save_soon()
+
+    def set_file_prios(self, prio):
+        """New priority for every file at once (0 skip, 1 low, 4 normal, 7 high)."""
+        h = self.handle
+        prio = [max(0, min(7, int(x))) for x in prio]
+        if h is None or not h.is_valid() or not any(prio):
+            return False
+        old = list(h.get_file_priorities())
+        if len(prio) != len(old):
+            return False
+        h.prioritize_files(prio)
+        self.file_prios = prio
+        on = sum(1 for a, b in zip(old, prio) if b and not a)
+        off = sum(1 for a, b in zip(old, prio) if a and not b)
+        if on or off:
+            self._log(f"Files: {on} selected, {off} skipped ({sum(1 for x in prio if x)} of {len(prio)} wanted)")
+        self.mgr.save_soon()
+        return True
 
     def peer_rows(self, limit=40):
         ip2k = self._ip_to_link()

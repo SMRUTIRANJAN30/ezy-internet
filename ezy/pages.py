@@ -19,7 +19,7 @@ from . import integration
 from . import health as H
 from .i18n import tr
 from .manager import PALETTE, STRATEGIES, classify_input, fmt_mb
-from .widgets import (CountLabel, Dot, PieceMap, ShareBar, SmoothProgress, Sparkline, SpeedGraph, Toggle, fade_in,
+from .widgets import (CountLabel, Dot, PieceMap, PieceStrip, ShareBar, SmoothProgress, Sparkline, SpeedGraph, Toggle, fade_in,
                       fmt_bytes, fmt_eta, fmt_mbps, fmt_speed)
 
 
@@ -125,6 +125,19 @@ class DownloadRow(QFrame):
         mid.addLayout(top)
         self.bar = SmoothProgress(height=6)
         mid.addWidget(self.bar)
+        strip = QHBoxLayout()
+        strip.setSpacing(10)
+        self.strip = PieceStrip()
+        strip.addWidget(self.strip, 1)
+        self.strip_leg = QLabel()
+        self.strip_leg.setTextFormat(Qt.RichText)
+        self.strip_leg.setStyleSheet("font-size:11px;")
+        strip.addWidget(self.strip_leg)
+        self.strip_box = QWidget()
+        self.strip_box.setLayout(strip)
+        strip.setContentsMargins(0, 0, 0, 0)
+        self.strip_box.hide()
+        mid.addWidget(self.strip_box)
         self.meta = ElideLabel("", "Faint")
         mid.addWidget(self.meta)
         self.note = ElideLabel("")
@@ -291,6 +304,26 @@ class DownloadRow(QFrame):
         if t.status in (engine.DONE, engine.SEEDING, engine.FAILED, engine.PAUSED):
             segs = segs if t.status == engine.PAUSED else [(1, bar_col)]
         self.bar.setValue(t.progress, segs, active=t.active and t.speed > 0, color=bar_col)
+        # live pieces: which connection is downloading which part of the file
+        live = t.status in (engine.DOWNLOADING, engine.CONNECTING)
+        cells = []
+        if live:
+            try:
+                cells = t.piece_map(max(40, min(240, self.strip.width() // 3)))
+            except Exception:
+                cells = []
+        self.strip_box.setVisible(bool(cells))
+        if cells:
+            self.strip.set_cells(cells, colors)
+            busy = {}
+            for _, k in cells:
+                if k:
+                    busy[k] = busy.get(k, 0) + 1
+            self.strip_leg.setText("&nbsp;&nbsp;".join(
+                f"<span style='color:{colors.get(k, T.MUTED)};'>■</span> "
+                f"<span style='color:{T.MUTED};'>{_html_esc(self.page.mgr.nm(k))}</span>" for k, v in sorted(busy.items()))
+                or f"<span style='color:{T.FAINT};'>waiting for data</span>")
+            self.strip_leg.setToolTip("Coloured squares in the strip = parts being downloaded now by that connection")
 
         size = f"{fmt_bytes(t.done)} of {fmt_bytes(t.total)}" if t.total else fmt_bytes(t.done)
         parts = []
@@ -1005,6 +1038,236 @@ class VerifyDialog(QDialog):
         self._tick()
 
 
+def _prio_name(p):
+    return "Skip" if p == 0 else "High" if p >= 6 else "Low" if p <= 2 else "Normal"
+
+
+def is_pad_file(path):
+    """Padding files inside torrents (libtorrent '.pad/', BitComet '_____padding_file') are not real files."""
+    parts = path.replace("\\", "/").split("/")
+    return ".pad" in parts[:-1] or parts[-1].startswith("_____padding_file")
+
+
+def _file_kind(path):
+    from .manager import CATEGORIES
+    ext = os.path.splitext(path)[1].lower()
+    return next((c for c, e in CATEGORIES.items() if ext in e), ext[1:].upper() or "File")
+
+
+class TorrentFileTree(QTreeWidget):
+    """Folders and files of a torrent: tick boxes (a folder ticks everything inside), size, progress, priority.
+    Emits `changed(list)` with new libtorrent file priorities after the user changes something."""
+    changed = Signal(list)
+    PRIOS = (("High", 7), ("Normal", 4), ("Low", 1), ("Skip", 0))
+
+    def __init__(self, parent=None, progress=True):
+        super().__init__(parent)
+        self.progress = progress
+        self.base_dir = ""
+        self.setColumnCount(4)
+        self.setHeaderLabels(["Name", "Size", "Done" if progress else "Type", "Priority"])
+        hd = self.header()
+        hd.setStretchLastSection(False)
+        hd.setSectionResizeMode(0, QHeaderView.Stretch)
+        for c in (1, 2, 3):
+            hd.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        self.setSelectionMode(QTreeWidget.ExtendedSelection)
+        self.setUniformRowHeights(True)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+        self.itemChanged.connect(self._item_changed)
+        self.itemDoubleClicked.connect(lambda it, _c: self._open(it))
+        self._sig, self._items, self._folders, self._files, self._prios = None, [], [], [], []
+        self._quiet = False
+        self._deb = QTimer(self)
+        self._deb.setSingleShot(True)
+        self._deb.setInterval(250)              # a folder click changes many files: send one update
+        self._deb.timeout.connect(self._emit)
+
+    # ---------------------------------------------------------------- fill
+    def set_files(self, files):
+        """files: list of (path, size, bytes done, priority)."""
+        if self._deb.isActive():      # the user just changed something: don't overwrite it before it is sent
+            return
+        sig = tuple(f[0] for f in files)
+        if sig != self._sig:
+            self._sig = sig
+            self._build(files)
+        self._update(files)
+
+    def _build(self, files):
+        self._quiet = True
+        self.clear()
+        self._items, self._folders = {}, []
+        folders = {}
+        for i, (path, size, got, prio) in enumerate(files):
+            if is_pad_file(path):
+                continue
+            parts = [p for p in path.replace("\\", "/").split("/") if p]
+            parent = None
+            for d in range(len(parts) - 1):
+                key = "/".join(parts[:d + 1])
+                if key not in folders:
+                    it = QTreeWidgetItem([parts[d], "", "", ""])
+                    it.setFlags(it.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
+                    it.setIcon(0, icon("folder", T.MUTED, 16))
+                    (parent.addChild(it) if parent else self.addTopLevelItem(it))
+                    folders[key] = it
+                    it.setData(0, Qt.UserRole + 1, [])
+                    self._folders.append(it)
+                parent = folders[key]
+                parent.data(0, Qt.UserRole + 1).append(i)
+            it = QTreeWidgetItem([parts[-1] if parts else path, fmt_bytes(size), "", ""])
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(0, Qt.Checked if prio > 0 else Qt.Unchecked)   # always give it a real tick box
+            it.setData(0, Qt.UserRole, i)
+            it.setToolTip(0, path)
+            for c in (1, 2, 3):
+                it.setTextAlignment(c, Qt.AlignRight | Qt.AlignVCenter)
+            (parent.addChild(it) if parent else self.addTopLevelItem(it))
+            self._items[i] = it
+        for k, it in folders.items():
+            idx = set()
+            stack = [it]
+            while stack:
+                n = stack.pop()
+                for c in range(n.childCount()):
+                    ch = n.child(c)
+                    if ch.childCount():
+                        stack.append(ch)
+                    else:
+                        idx.add(ch.data(0, Qt.UserRole))
+            it.setData(0, Qt.UserRole + 1, sorted(idx))
+            it.setText(1, fmt_bytes(sum(files[j][1] for j in idx)))
+            it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            it.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
+        # show every sub-file straight away when the torrent is small; else open the first levels
+        if len(self._items) <= 200:
+            self.expandAll()
+        for i in range(self.topLevelItemCount()):
+            top = self.topLevelItem(i)
+            top.setExpanded(True)
+            if self.topLevelItemCount() == 1:
+                for c in range(top.childCount()):
+                    if top.child(c).childCount() and top.child(c).childCount() <= 40:
+                        top.child(c).setExpanded(True)
+        self._quiet = False
+
+    def _update(self, files):
+        self._quiet = True
+        self._files = files
+        self._prios = [f[3] for f in files]
+        faint, text = QColor(T.FAINT), QColor(T.TEXT)
+        for i, it in self._items.items():
+            path, size, got, prio = files[i]
+            want = Qt.Checked if prio > 0 else Qt.Unchecked
+            if it.checkState(0) != want:
+                it.setCheckState(0, want)
+            it.setText(2, (("✓" if got >= size else f"{got / size * 100:.0f}%") if size else "✓")
+                       if self.progress else _file_kind(path))
+            it.setText(3, _prio_name(prio))
+            col = faint if prio == 0 else text
+            for c in range(4):
+                it.setForeground(c, col)
+        for it in reversed(self._folders):           # deepest first
+            idx = it.data(0, Qt.UserRole + 1) or []
+            n_on = sum(1 for j in idx if files[j][3] > 0)
+            want = Qt.Checked if n_on == len(idx) else Qt.Unchecked if n_on == 0 else Qt.PartiallyChecked
+            if it.checkState(0) != want:
+                it.setCheckState(0, want)
+            if self.progress:
+                want = [j for j in idx if files[j][3] > 0]
+                tot = sum(files[j][1] for j in want)
+                got = sum(min(files[j][2], files[j][1]) for j in want)
+                it.setText(2, "skipped" if not want else ("✓" if got >= tot else f"{got / tot * 100:.0f}%") if tot else "✓")
+            names = {_prio_name(files[j][3]) for j in idx}
+            it.setText(3, names.pop() if len(names) == 1 else "Mixed")
+        self._quiet = False
+
+    # ---------------------------------------------------------------- reading / changing
+    def prios(self):
+        out = list(self._prios)                        # hidden padding files keep what they had
+        for i, it in self._items.items():
+            old = self._prios[i]
+            out[i] = (old if old > 0 else 4) if it.checkState(0) == Qt.Checked else 0
+        return out
+
+    def set_where(self, rule):
+        """rule(index, path, size) -> True (download) / False (skip)."""
+        self._quiet = True
+        for i, it in self._items.items():
+            p, sz = self._files[i][0], self._files[i][1]
+            it.setCheckState(0, Qt.Checked if rule(i, p, sz) else Qt.Unchecked)
+        self._quiet = False
+        self._emit()
+
+    def filter(self, text):
+        t = text.strip().lower()
+        for i, it in self._items.items():
+            it.setHidden(bool(t) and t not in self._files[i][0].lower())
+        for it in reversed(self._folders):     # deepest first
+            it.setHidden(all(it.child(c).isHidden() for c in range(it.childCount())))
+            if t and not it.isHidden():
+                it.setExpanded(True)
+
+    def _item_changed(self, item, col):
+        if not self._quiet and col == 0:
+            self._deb.start()
+
+    def _emit(self):
+        pr = self.prios()
+        if pr != self._prios:
+            self._prios = pr
+            self.changed.emit(pr)
+
+    def _selected_files(self):
+        idx = set()
+        for it in self.selectedItems():
+            j = it.data(0, Qt.UserRole)
+            if j is not None:
+                idx.add(j)
+            idx.update(it.data(0, Qt.UserRole + 1) or [])
+        return sorted(idx)
+
+    def _menu(self, pos):
+        idx = self._selected_files()
+        if not idx:
+            return
+        m = QMenu(self)
+        for name, val in self.PRIOS:
+            a = m.addAction(("Download first (High)" if val == 7 else "Skip (don't download)" if val == 0 else name)
+                            + (f"  ·  {len(idx)} files" if len(idx) > 1 else ""))
+            a.triggered.connect(lambda _=False, v=val: self._set_prio(idx, v))
+        it = self.itemAt(pos)
+        if it is not None and it.data(0, Qt.UserRole) is not None and self.base_dir:
+            m.addSeparator()
+            m.addAction("Open file", lambda: self._open(it))
+            m.addAction("Show in folder", lambda: reveal(self._path(it)))
+        m.exec(self.viewport().mapToGlobal(pos))
+
+    def real_count(self):
+        return len(self._items)
+
+    def _set_prio(self, idx, val):
+        pr = list(self._prios)
+        for j in idx:
+            pr[j] = val
+        if not any(pr):
+            return
+        self._update([(f[0], f[1], f[2], pr[i]) for i, f in enumerate(self._files)])
+        self.changed.emit(pr)
+
+    def _path(self, it):
+        return os.path.join(self.base_dir, self._files[it.data(0, Qt.UserRole)][0])
+
+    def _open(self, it):
+        if it.data(0, Qt.UserRole) is None or not self.base_dir:
+            return
+        p = self._path(it)
+        if os.path.exists(p):
+            open_path(p)
+
+
 class FileChooser(QDialog):
     """Pick which files of a torrent to download, before it starts."""
 
@@ -1019,44 +1282,27 @@ class FileChooser(QDialog):
         v.addWidget(label(task.name, "H2"))
         files = task.files()
         self.files = files
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["File", "Size", "Type"])
-        self.tree.setRootIsDecorated(True)
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.items = []
-        folders = {}
-        from .manager import CATEGORIES
-        for i, (path, size, got, prio) in enumerate(files):
-            parts = path.replace("\\", "/").split("/")
-            parent = None
-            for depth in range(len(parts) - 1):
-                key = "/".join(parts[:depth + 1])
-                if key not in folders:
-                    it = QTreeWidgetItem([parts[depth], "", ""])
-                    it.setFlags(it.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
-                    if depth == 0:
-                        self.tree.addTopLevelItem(it)
-                    else:
-                        folders["/".join(parts[:depth])].addChild(it)
-                    it.setExpanded(depth < 1)
-                    folders[key] = it
-                parent = folders[key]
-            ext = os.path.splitext(path)[1].lower()
-            cat = next((c for c, e in CATEGORIES.items() if ext in e), ext[1:].upper() or "File")
-            it = QTreeWidgetItem([parts[-1], fmt_bytes(size), cat])
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(0, Qt.Checked if (prio > 0 or task.status == engine.CHOOSE) else Qt.Unchecked)
-            it.setData(0, Qt.UserRole, i)
-            (parent.addChild(it) if parent else self.tree.addTopLevelItem(it))
-            self.items.append(it)
-        self.tree.itemChanged.connect(lambda *_: self._sum())
+        if task.status == engine.CHOOSE or task.need_choice:      # everything ticked by default
+            files = [(f[0], f[1], f[2], f[3] or 4) for f in files]
+        hint = label("Tick folders or single files. Right-click for priority (download first / skip). "
+                     "Double-click a folder to open or close it.", "Faint", wrap=True)
+        v.addWidget(hint)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(f"Search {sum(1 for f in files if not is_pad_file(f[0]))} files…")
+        self.search.setClearButtonEnabled(True)
+        v.addWidget(self.search)
+        self.tree = TorrentFileTree(progress=False)
+        self.tree.set_files(files)
+        self.tree.base_dir = task.save_dir
+        self.search.textChanged.connect(self.tree.filter)
+        self.tree.itemChanged.connect(lambda *_: QTimer.singleShot(0, self._sum))
+        self.tree.changed.connect(lambda _p: self._sum())
         v.addWidget(self.tree, 1)
         fr = QHBoxLayout()
         for txt, fn in (("Select all", lambda: self._set(lambda c: True)), ("Select none", lambda: self._set(lambda c: False)),
                         ("Only videos", lambda: self._set(lambda c: c == "Videos")),
-                        ("Skip small extras", lambda: self._set(lambda c, i=None: None))):
+                        ("Skip small extras", lambda: self._set(lambda c, i=None: None)),
+                        ("Open all folders", self.tree.expandAll), ("Close all", self.tree.collapseAll)):
             b = btn(txt, name="Ghost")
             b.clicked.connect(fn)
             fr.addWidget(b)
@@ -1080,26 +1326,22 @@ class FileChooser(QDialog):
 
     def _set(self, rule):
         big = max((f[1] for f in self.files), default=0)
-        for it in self.items:
-            i = it.data(0, Qt.UserRole)
-            cat = it.text(2)
-            on = rule(cat)
-            if on is None:    # "skip small extras": drop files under 1% of the biggest one
-                on = self.files[i][1] >= big * 0.01
-            it.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+
+        def keep(i, path, size):
+            on = rule(_file_kind(path))
+            return size >= big * 0.01 if on is None else on      # None = "skip small extras"
+        self.tree.set_where(keep)
 
     def _prios(self):
-        pr = [0] * len(self.files)
-        for it in self.items:
-            if it.checkState(0) == Qt.Checked:
-                pr[it.data(0, Qt.UserRole)] = 4
-        return pr
+        return self.tree.prios()
 
     def _sum(self):
         pr = self._prios()
         size = sum(f[1] for f, p in zip(self.files, pr) if p)
         free = engine.free_space(self.task.save_dir)
-        txt = f"{sum(1 for p in pr if p)} of {len(pr)} files selected  ·  {fmt_bytes(size)}"
+        real = [i for i, f in enumerate(self.files) if not is_pad_file(f[0])]
+        size = sum(self.files[i][1] for i in real if pr[i])
+        txt = f"{sum(1 for i in real if pr[i])} of {len(real)} files selected  ·  {fmt_bytes(size)}"
         if free is not None:
             txt += f"  ·  {fmt_bytes(free)} free on the drive"
             if size > free:
@@ -1188,6 +1430,22 @@ class DetailPanel(QFrame):
         self.links.setTextFormat(Qt.RichText)
         lay.addWidget(self.links)
 
+        self.pieces_title = section("PIECES  (colour = which connection is downloading it)")
+        self.pieces_info = label("", "Muted", wrap=True)
+        lay.addWidget(self.pieces_info)
+        self.map = PieceMap()
+        self.map.describe = lambda i, n: self.task.cell_text(i, n) if self.task else ""
+        self.map.name_of = lambda k: self.page.mgr.nm(k)
+        lay.addWidget(self.map)
+        self.legend = label("", wrap=True)
+        self.legend.setTextFormat(Qt.RichText)
+        lay.addWidget(self.legend)
+
+        self.rows_title = section("PIECES DOWNLOADING NOW")
+        self.rows = label("", wrap=True)
+        self.rows.setTextFormat(Qt.RichText)
+        lay.addWidget(self.rows)
+
         # watch while downloading (torrents with a video / audio file)
         self.stream_box = QFrame()
         self.stream_box.setObjectName("Clip")
@@ -1221,27 +1479,12 @@ class DetailPanel(QFrame):
         vbl.addWidget(vb, 0, Qt.AlignTop)
         lay.addWidget(self.verify_box)
 
-        self.pieces_title = section("PIECES")
-        self.pieces_info = label("", "Muted", wrap=True)
-        lay.addWidget(self.pieces_info)
-        self.map = PieceMap()
-        self.map.describe = lambda i, n: self.task.cell_text(i, n) if self.task else ""
-        self.map.name_of = lambda k: self.page.mgr.nm(k)
-        lay.addWidget(self.map)
-        self.legend = label("", wrap=True)
-        self.legend.setTextFormat(Qt.RichText)
-        lay.addWidget(self.legend)
 
-        self.rows_title = section("PIECES DOWNLOADING NOW")
-        self.rows = label("", wrap=True)
-        self.rows.setTextFormat(Qt.RichText)
-        lay.addWidget(self.rows)
-
-        self.files_title = section("FILES  (untick to skip)")
-        self.files_box = QVBoxLayout()
-        self.files_box.setSpacing(4)
-        lay.addLayout(self.files_box)
-        self._file_rows = []
+        self.files_title = section("FILES AND FOLDERS  (untick to skip · right-click for priority)")
+        self.files_tree = TorrentFileTree()
+        self.files_tree.setMinimumHeight(260)
+        self.files_tree.changed.connect(lambda pr: self.task and self.task.set_file_prios(pr))
+        lay.addWidget(self.files_tree)
 
         self.peers_title = section("PEERS")
         self.peers = label("", wrap=True)
@@ -1273,9 +1516,7 @@ class DetailPanel(QFrame):
 
     def open_for(self, task):
         self.task = task
-        for r in self._file_rows:
-            r[0].setParent(None)
-        self._file_rows = []
+        self.files_tree._sig = None
         self.refresh(link_colors(self.page.mgr.links()))
         if not self.is_open:
             self.is_open = True
@@ -1421,33 +1662,10 @@ class DetailPanel(QFrame):
 
         # torrent files
         self.files_title.setVisible(torrent)
+        self.files_tree.setVisible(torrent)
         if torrent:
-            files = t.files()
-            if len(self._file_rows) != len(files):
-                for r in self._file_rows:
-                    r[0].setParent(None)
-                self._file_rows = []
-                for i, (path, size, got, prio) in enumerate(files[:300]):
-                    w = QWidget()
-                    hl = QHBoxLayout(w)
-                    hl.setContentsMargins(0, 0, 0, 0)
-                    cb = QCheckBox()
-                    cb.setChecked(prio > 0)
-                    cb.toggled.connect(lambda on, k=i: self.task.set_file_wanted(k, on))
-                    hl.addWidget(cb)
-                    fl = ElideLabel(os.path.basename(path))
-                    fl.setStyleSheet("font-size:12px;")
-                    hl.addWidget(fl, 1)
-                    pr = label("", "Faint")
-                    hl.addWidget(pr)
-                    self.files_box.addWidget(w)
-                    self._file_rows.append((w, cb, pr))
-            for (w, cb, pr), (path, size, got, prio) in zip(self._file_rows, files):
-                pr.setText(f"{fmt_bytes(got)} / {fmt_bytes(size)}" + ("" if prio else "  · skipped"))
-                if cb.isChecked() != (prio > 0):
-                    cb.blockSignals(True)
-                    cb.setChecked(prio > 0)
-                    cb.blockSignals(False)
+            self.files_tree.base_dir = t.save_dir
+            self.files_tree.set_files(t.files())
 
         # torrent peers
         self.peers_title.setVisible(torrent)
