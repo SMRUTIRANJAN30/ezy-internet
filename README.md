@@ -80,7 +80,7 @@ Ethernet, Wi-Fi, a phone hotspot, USB tethering, Bluetooth tethering and mobile 
 |---|---|---|
 | Ready-made app | `dist\EzyInternet\EzyInternet.exe` | `./build_linux.sh` then the app menu |
 | From source | `run_windows.bat` | `./run_linux.sh` |
-| Installer | `installer\Output\EzyInternet-Setup-1.2.5.exe` | `packaging/linux/build_deb.sh` or `build_appimage.sh` |
+| Installer | `installer\Output\EzyInternet-Setup-1.2.6.exe` | `packaging/linux/build_deb.sh` or `build_appimage.sh` |
 | Build yourself | `build_windows.bat` (also builds the installer if Inno Setup 6 is installed) | `./build_linux.sh` |
 
 You need Python 3.10 or newer to run from source or to build.

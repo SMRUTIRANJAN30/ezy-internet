@@ -1110,6 +1110,22 @@ class HttpTask(Task):
                     self._stop.wait(min(2 ** fails, 10))
 
 
+# Faster peer discovery and connection set-up. Measured with a public torrent (see PROGRESS.md):
+# the gain is in how fast a torrent reaches full speed; the top speed is still set by the line and the peers.
+TORRENT_BOOST = {
+    "connection_speed": 100,          # new peer connection attempts per second (default 30)
+    "torrent_connect_boost": 80,      # peers tried at once when a torrent starts (default 30)
+    "peer_connect_timeout": 7,        # give up sooner on peers that never answer (default 15 s)
+    "min_reconnect_time": 30,         # try a dropped peer again sooner (default 60 s)
+    "max_failcount": 2,               # forget peers that keep failing (default 3)
+    "unchoke_slots_limit": 20,        # upload to more peers: they upload back (default 8)
+    "dht_announce_interval": 300,     # ask the DHT for new peers every 5 min (default 15)
+    "announce_to_all_trackers": True, # all trackers at once, not one by one
+    "announce_to_all_tiers": True,
+    "max_peerlist_size": 4000,
+}
+
+
 class TorrentEngine:
     def __init__(self, settings):
         self.ses = None
@@ -1126,6 +1142,8 @@ class TorrentEngine:
                 "connections_limit": 800, "active_downloads": 8, "active_seeds": 8, "active_limit": 16,
                 "alert_mask": int(lt.alert.category_t.port_mapping_notification),
             })
+            if not os.environ.get("EZY_TORRENT_DEFAULTS"):
+                self.ses.apply_settings(TORRENT_BOOST)
             for r in ("router.bittorrent.com:6881", "dht.transmissionbt.com:6881", "router.utorrent.com:6881"):
                 h, p = r.split(":")
                 try:

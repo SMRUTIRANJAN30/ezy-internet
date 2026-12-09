@@ -1,5 +1,11 @@
 # Progress
 
+## 1.2.6 (2026-12-10)
+Torrent boost: faster peer discovery and connection set-up (connection_speed 100, torrent_connect_boost 80,
+peer_connect_timeout 7 s, min_reconnect_time 30 s, max_failcount 2, unchoke_slots_limit 20, DHT announce every
+5 min, announce to all trackers and tiers). Public Debian DVD torrent, 45 s, alternating runs:
+old 374 / 518 MB (10 MB/s after 29 / 18 s), boost 568 / 701 MB (10 MB/s after 22 / 15 s).
+
 ## 1.2.5 (2026-12-10)
 Steadier multi-connection downloads (ideas studied from the open-source Plexo scheduler, written for Ezy):
 - Stuck-stream rescue: a stream under 10% of the normal speed of the SAME connection (median of its last 20
